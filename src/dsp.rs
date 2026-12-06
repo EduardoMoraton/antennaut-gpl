@@ -140,9 +140,9 @@ impl Framer {
                 continue;
             }
             let hs = span(self.hdr.len());
-            // past the threshold the window may still be sliding into the header (a preamble correlates partly): the
-            // peak is looked for over half a header on
-            let w = (self.sps * self.hdr.len() as f64 / 2.0).ceil() as usize;
+            // past the threshold the window may still be sliding into the header (a preamble, or a run of 1s with the
+            // polarity flipped, correlates partly): the peak is looked for over a whole header on
+            let w = (self.sps * self.hdr.len() as f64).ceil() as usize;
             if self.scan + hs + w > self.x.len() {
                 break;
             }
