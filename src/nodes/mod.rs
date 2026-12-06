@@ -1,11 +1,19 @@
 //! Every decoder of the pack. Each module names its GPL source; add one here and in KINDS.
 use crate::Kind;
 
-#[cfg(not(test))]
-pub static KINDS: &[Kind] = &[];
+pub mod dfm;
+pub mod sonde;
 
-#[cfg(test)]
-pub static KINDS: &[Kind] = &[Kind { manifest: TEST_COUNT, make: |_| Box::new(Count { every: 1, n: 0, out: vec![] }) }];
+macro_rules! kinds {
+    ($($k:expr),* $(,)?) => {
+        #[cfg(not(test))]
+        pub static KINDS: &[Kind] = &[$($k),*];
+        #[cfg(test)]
+        pub static KINDS: &[Kind] = &[$($k,)* Kind { manifest: TEST_COUNT, make: |_| Box::new(Count { every: 1, n: 0, out: vec![] }) }];
+    };
+}
+
+kinds![dfm::KIND];
 
 /// A node for the ABI tests: a record every `every` samples.
 #[cfg(test)]

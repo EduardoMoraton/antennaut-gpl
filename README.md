@@ -25,4 +25,4 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 
 | Node | Ported from | Licence |
 |---|---|---|
-| (none yet) | | |
+| dec.dfm (`src/nodes/dfm.rs`), shared chain (`src/dsp.rs`, `src/nodes/sonde.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `demod/mod/dfm09mod.c`, `demod/mod/demod_mod.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |

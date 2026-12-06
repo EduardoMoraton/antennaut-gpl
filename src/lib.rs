@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+pub mod dsp;
 pub mod nodes;
 
 /// What a decoder gets with each block: the sample rate and, for IQ, the centre frequency (Hz).
