@@ -144,4 +144,25 @@ mod tests {
         assert_eq!(r, vec![json!({ "port": "out", "rec": { "n": 4 } }), json!({ "port": "out", "rec": { "n": 8 } })]);
         assert!(create_node("nope", &Value::Null).is_none());
     }
+
+    #[test]
+    fn every_kind_survives_noise_at_any_rate() {
+        // a panic aborts the whole pack (every decoder in the worker), so none may panic on what a radio gives
+        let mut rng = crate::dsp::Rng(7);
+        for k in nodes::KINDS {
+            let m: Value = serde_json::from_str(k.manifest).unwrap();
+            let iq = m["inputs"][0]["type"] == "iq";
+            for rate in [8000.0f64, 48000.0, 96000.0, 2.4e6] {
+                let h = create_node(m["kind"].as_str().unwrap(), &json!({})).unwrap();
+                let n = (rate * 0.5).min(240000.0) as usize * if iq { 2 } else { 1 };
+                for blk in 0..4 {
+                    let x: Vec<f32> = (0..n / 4).map(|i| if blk == 2 { (i as f32 * 0.37).sin() } else { 0.5 * rng.gauss() }).collect();
+                    push_node(h, "in", &x, Meta { rate, center: 403e6 });
+                    take_node(h);
+                }
+                push_node(h, "in", &[], Meta { rate, center: 403e6 });
+                take_node(h);
+            }
+        }
+    }
 }
