@@ -1,7 +1,15 @@
 //! Every decoder of the pack. Each module names its GPL source; add one here and in KINDS.
 use crate::Kind;
 
+pub mod bits;
 pub mod dfm;
+pub mod edacs;
+pub mod flex;
+pub mod golay;
+pub mod lms6;
+pub mod m10;
+pub mod rs92;
+pub mod smartnet;
 pub mod sonde;
 
 macro_rules! kinds {
@@ -13,7 +21,7 @@ macro_rules! kinds {
     };
 }
 
-kinds![dfm::KIND];
+kinds![dfm::KIND, m10::KIND, rs92::KIND, lms6::KIND, flex::KIND, golay::KIND, edacs::KIND, smartnet::KIND];
 
 /// A node for the ABI tests: a record every `every` samples.
 #[cfg(test)]
