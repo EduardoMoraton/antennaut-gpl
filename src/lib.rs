@@ -2,8 +2,8 @@
 //! builds its own WebAssembly module, which Antennaut loads in its own Web Worker and talks to by messages (samples in,
 //! records out). Licence: GPL-3.0-or-later; each decoder names the project and files it comes from.
 //!
-//! ABI (no bindings generator): `manifests()`, `create(kind, params) -> handle`, `push(handle, port, samples, rate,
-//! center)`, `take(handle) -> records`, `destroy(handle)`. Strings and buffers go through `alloc`/`dealloc`; a returned
+//! ABI (no bindings generator): `manifests()`, `create(kind, params) -> handle`, `clock(handle, ms)`, `push(handle,
+//! port, samples, rate, center)`, `take(handle) -> records`, `destroy(handle)`. Strings and buffers go through `alloc`/`dealloc`; a returned
 //! string is a u64 `ptr << 32 | len` that the caller frees with `dealloc(ptr, len)`.
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -25,6 +25,8 @@ pub trait Node {
     /// Records produced since the last call: (output port, record).
     fn take(&mut self) -> Vec<(String, Value)>;
     fn param(&mut self, _id: &str, _v: &Value) {}
+    /// Wall-clock time (ms since the epoch) when the next block arrived: the slotted modes align to UTC with it.
+    fn clock(&mut self, _ms: f64) {}
 }
 
 /// A decoder kind: its Antennaut manifest (JSON, `impl` "host") and its maker.
@@ -69,6 +71,14 @@ pub fn push_node(h: u32, port: &str, x: &[f32], meta: Meta) {
     NODES.with(|m| {
         if let Some(n) = m.borrow_mut().get_mut(&h) {
             n.push(port, x, meta);
+        }
+    });
+}
+
+pub fn clock_node(h: u32, ms: f64) {
+    NODES.with(|m| {
+        if let Some(n) = m.borrow_mut().get_mut(&h) {
+            n.clock(ms);
         }
     });
 }
@@ -120,6 +130,10 @@ pub unsafe extern "C" fn create(kind: *const u8, kn: usize, params: *const u8, p
 #[no_mangle]
 pub unsafe extern "C" fn push(h: u32, port: *const u8, pn: usize, x: *const f32, n: usize, rate: f64, center: f64) {
     push_node(h, text(port, pn), std::slice::from_raw_parts(x, n), Meta { rate, center });
+}
+#[no_mangle]
+pub extern "C" fn clock(h: u32, ms: f64) {
+    clock_node(h, ms);
 }
 #[no_mangle]
 pub extern "C" fn take(h: u32) -> u64 {

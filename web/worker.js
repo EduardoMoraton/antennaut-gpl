@@ -2,7 +2,8 @@
 // Loads pack.wasm and runs its decoders for Antennaut, which talks to it only by messages:
 //   in:  {op:"init", url} · {op:"create", id, kind, params} · {op:"push", id, port, buf, rate, center} · {op:"destroy", id}
 //   out: {op:"ready", manifests} · {op:"rec", id, items:[{port, rec}]} · {op:"error", id?, text}
-// `buf` is a Float32Array's buffer (real samples, or interleaved I/Q pairs).
+// `buf` is a Float32Array's buffer (real samples, or interleaved I/Q pairs). Each push first tells the decoder the time it
+// arrived (Date.now()): the slotted modes (FST4, JS8, Q65…) align to UTC with it.
 let ex;
 const te = new TextEncoder(), td = new TextDecoder(), handles = new Map();
 const put = (s) => { const b = te.encode(s), p = ex.alloc(b.length); new Uint8Array(ex.memory.buffer, p, b.length).set(b); return [p, b.length]; };
@@ -30,6 +31,7 @@ onmessage = async ({ data: m }) => {
       const x = new Float32Array(m.buf), bytes = x.length * 4, p = ex.alloc(bytes);
       new Float32Array(ex.memory.buffer, p, x.length).set(x);
       const [qp, qn] = put(m.port);
+      ex.clock(h, Date.now());
       ex.push(h, qp, qn, p, x.length, m.rate ?? 0, m.center ?? 0);
       ex.dealloc(qp, qn); ex.dealloc(p, bytes);
       const items = JSON.parse(get(ex.take(h)));

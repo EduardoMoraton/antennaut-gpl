@@ -42,3 +42,15 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.cf06, dec.gth6 (`src/nodes/cf06.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `demod/mod/cf06ht03mod.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx), which names its GTH frame GTH-6) | GPL-3.0 |
 | dec.wxr301 (`src/nodes/wxr301.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `weathex/weathex301d.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |
 | dec.srsc50 (`src/nodes/srsc50.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `c34/c50dft.c`, `c34/c50iq.c` (zilog80; c50iq also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |
+| dec.fst4 (`src/nodes/fst4.rs`), shared slot clock, FFT and LDPC (`src/nodes/wsjt.rs`), 77-bit messages (`src/nodes/pack77.rs`) | [WSJT-X](https://sourceforge.net/projects/wsjt/) ([mirror](https://github.com/WSJTX/wsjtx)) `lib/fst4_decode.f90`, `lib/fst4/*` (genfst4, get_fst4_bitmetrics, fst4_baseline, get_crc24, decode240_101/74, LDPC(240,101) and (240,74) tables), `lib/77bit/packjt77.f90`, `lib/platanh.f90` (Joe Taylor K1JT, Steve Franke K9AN and the WSJT Development Group) | GPL-3.0-or-later |
+| dec.msk144 (`src/nodes/msk144.rs`) | [WSJT-X](https://sourceforge.net/projects/wsjt/) `lib/mskrtd.f90`, `analytic.f90`, `msk144spd.f90`, `msk144sync.f90`, `msk144_freq_search.f90`, `msk144decodeframe.f90`, `genmsk_128_90.f90`, `encode_128_90.f90`, `bpdecode128_90.f90`, `crc13.cpp`, LDPC(128,90) tables, `msk40spd.f90`, `msk40sync.f90`, `msk40decodeframe.f90`, `encode_msk40.f90`, `hash.f90`; `nhash.c` (Bob Jenkins' lookup3, public domain) | GPL-3.0-or-later (`nhash.c`: public domain) |
+
+## What the weak-signal decoders leave out
+
+- **dec.fst4**: no a-priori passes (they need "my call"), no noise blanker, no Doppler spread; FST4W's second pass
+  (Keff = 50, accepted only for calls WSJT-X heard before) is left out; OSD to order 2 (WSJT-X: 3). FST4 searches
+  1500 ± 1350 Hz (± 1000 Hz at 300 s, ± 333 Hz at 900 s, ± 167 Hz at 1800 s), FST4W 1500 ± 100 Hz.
+- **dec.msk144**: no receive equaliser; the T/R period is unknown, so a repeated message is shown again only after
+  15 s. Short messages (MSK40) only for pairs of the last 10 calls heard in MSK144 (WSJT-X also prints unknown hashes
+  as `<nnnn>` once seen twice), matched against every codeword instead of belief propagation.
+- The slotted modes need the clock right to about 1 s: the worker tells each block's arrival time (`clock`).
