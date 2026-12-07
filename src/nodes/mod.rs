@@ -11,6 +11,7 @@ pub mod flex;
 pub mod fst4;
 pub mod golay;
 pub mod horus;
+pub mod js8;
 pub mod lms6;
 pub mod ltr;
 pub mod m10;
@@ -39,7 +40,7 @@ macro_rules! kinds {
     };
 }
 
-kinds![dfm::KIND, m10::KIND, rs92::KIND, lms6::KIND, flex::KIND, golay::KIND, edacs::KIND, smartnet::KIND, mdc1200::KIND, fleetsync::KIND, ltr::KIND, meisei::KIND, mrz::KIND, mts01::KIND, cf06::KIND_CF06, cf06::KIND_GTH6, wxr301::KIND, srsc50::KIND, rsid::KIND, throb::KIND, horus::KIND, mt63::KIND, fst4::KIND, msk144::KIND];
+kinds![dfm::KIND, m10::KIND, rs92::KIND, lms6::KIND, flex::KIND, golay::KIND, edacs::KIND, smartnet::KIND, mdc1200::KIND, fleetsync::KIND, ltr::KIND, meisei::KIND, mrz::KIND, mts01::KIND, cf06::KIND_CF06, cf06::KIND_GTH6, wxr301::KIND, srsc50::KIND, rsid::KIND, throb::KIND, horus::KIND, mt63::KIND, fst4::KIND, msk144::KIND, js8::KIND];
 
 /// A node for the ABI tests: a record every `every` samples.
 #[cfg(test)]
