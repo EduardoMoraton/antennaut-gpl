@@ -48,6 +48,7 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.horus (`src/nodes/horus.rs`) | [horusdemodlib](https://github.com/projecthorus/horusdemodlib) `src/horus_l2.c`, `src/horus_api.c` (David Rowe), `src/golay23.c` (Tomas Härdin, David Rowe), `src/fsk.c` from codec2 (Brady O'Brien, David Rowe), packet formats of `horusdemodlib/decoder.py`, `delegates.py` (Mark Jessop VK5QI) | LGPL-2.1, used under GPL-3.0-or-later |
 | dec.chirpchat (`src/nodes/chirpchat.rs`), chirp receiver (`src/nodes/css.rs`) | [SDRangel](https://github.com/f4exb/sdrangel) `plugins/channelrx/demodchirpchat/chirpchatdemodsink.cpp`, `chirpchatdemoddecoder*.cpp` (ASCII, TTY, LoRa; the LoRa coding "inspired by" [LoRa-SDR](https://github.com/myriadrf/LoRa-SDR)), test encoder after `plugins/channeltx/modchirpchat/chirpchatmodencoderlora.cpp` (Edouard Griffiths, F4EXB) | GPL-3.0-or-later |
 | dec.sat.fox (`src/nodes/fox.rs`), Reed-Solomon (`src/nodes/rs.rs`, written from the code's definition) | [FoxTelem](https://github.com/ac2cz/FoxTelem) `src/decoder/Code8b10b.java`, `SlowSpeedBitStream.java`, `HighSpeedBitStream.java`, `src/telemetry/frames/SlowSpeedHeader.java`, `Header.java` (Chris E. Thompson G0KLA/AC2CZ, amsat.org); its `fec/RsCodeWord.java` (CC BY-NC-SA) not used | GPL-3.0-or-later |
+| dec.mobitex (`src/nodes/mobitex.rs`) | [gr-satellites](https://github.com/daniestevez/gr-satellites) `python/components/deframers/mobitex_deframer.py` (Daniel Estevez, Fabian P. Schmidt), `python/mobitex_to_datablocks.py`, `python/mobitex_fec.py` (Fabian P. Schmidt); GNU Radio's LFSR (`gr-digital/include/gnuradio/digital/lfsr.h`) and block interleaver (`gr-blocks/include/gnuradio/blocks/blockinterleaving.h`) | GPL-3.0-or-later |
 
 Partial: dec.rsid searches upper-sideband audio only, centre to one FFT bin (5.4 Hz). dec.throb finds its carrier itself
 (300–3000 Hz); no reverse sideband. dec.mt63 expects the signal centred on 1500 Hz (it follows ±8 carriers); squelch
@@ -57,5 +58,6 @@ dec.chirpchat has no FT coding (FT8's LDPC and message packing), and its LoRa co
 with SF − DE bits), which matches real LoRa chips only at SF11/12 with DE 2, as SDRangel's notes say. dec.sat.fox
 gives the header (spacecraft, resets, uptime, frame type) and the payload as bytes: the payload layouts and unit
 conversions (FoxTelem's spacecraft files) and the extended header of later spacecraft (Fox id 0) are not ported.
-dec.chirpchat and dec.sat.fox were tested only with synthetic signals from encoders written after the sources'
-framing (noise, carrier offset, drift).
+dec.mobitex gives the header and the blocks' 18 data bytes; TUBiX20 master-frame reassembly and telemetry fields are
+not ported. dec.chirpchat, dec.sat.fox and dec.mobitex were tested only with synthetic signals from encoders written
+after the sources' framing (noise, carrier offset, drift).
