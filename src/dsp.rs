@@ -161,7 +161,8 @@ impl Framer {
             self.pending = Some((best as f64, bc.signum(), bdc));
         }
         // drop what no frame can still need
-        let keep = self.pending.map_or(self.scan, |p| p.0 as usize).saturating_sub(4);
+        // a pending frame may start past scan: keep from the earlier of the two
+        let keep = self.pending.map_or(self.scan, |p| (p.0 as usize).min(self.scan)).saturating_sub(4);
         if keep > 1 << 15 {
             self.x.drain(..keep);
             self.pre.drain(..keep);
@@ -176,6 +177,91 @@ impl Framer {
 /// Manchester soft bits from soft symbol pairs: rs1729's symlen 2, "01" → 1 (the second half minus the first).
 pub fn manchester(s: &[f32]) -> Vec<f32> {
     s.chunks_exact(2).map(|p| p[1] - p[0]).collect()
+}
+
+/// A complex number, for the decoders that work on spectra.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct C {
+    pub re: f64,
+    pub im: f64,
+}
+
+impl C {
+    pub const fn new(re: f64, im: f64) -> Self {
+        C { re, im }
+    }
+    pub fn expj(ph: f64) -> Self {
+        C::new(ph.cos(), ph.sin())
+    }
+    pub fn conj(self) -> Self {
+        C::new(self.re, -self.im)
+    }
+    /// |z|²
+    pub fn norm(self) -> f64 {
+        self.re * self.re + self.im * self.im
+    }
+    pub fn abs(self) -> f64 {
+        self.norm().sqrt()
+    }
+    pub fn arg(self) -> f64 {
+        self.im.atan2(self.re)
+    }
+    pub fn scale(self, k: f64) -> Self {
+        C::new(self.re * k, self.im * k)
+    }
+}
+
+impl std::ops::Add for C {
+    type Output = C;
+    fn add(self, b: C) -> C {
+        C::new(self.re + b.re, self.im + b.im)
+    }
+}
+impl std::ops::Sub for C {
+    type Output = C;
+    fn sub(self, b: C) -> C {
+        C::new(self.re - b.re, self.im - b.im)
+    }
+}
+impl std::ops::Mul for C {
+    type Output = C;
+    fn mul(self, b: C) -> C {
+        C::new(self.re * b.re - self.im * b.im, self.re * b.im + self.im * b.re)
+    }
+}
+impl std::ops::AddAssign for C {
+    fn add_assign(&mut self, b: C) {
+        *self = *self + b;
+    }
+}
+
+/// In-place forward DFT, X[k] = Σ x[n]·e^(−j2πkn/N); N must be a power of two.
+pub fn fft(x: &mut [C]) {
+    let n = x.len();
+    let mut j = 0;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j |= bit;
+        if i < j {
+            x.swap(i, j);
+        }
+    }
+    let mut len = 2;
+    while len <= n {
+        let tw: Vec<C> = (0..len / 2).map(|k| C::expj(-2.0 * std::f64::consts::PI * k as f64 / len as f64)).collect();
+        for s in (0..n).step_by(len) {
+            for (k, w) in tw.iter().enumerate() {
+                let (a, b) = (x[s + k], x[s + k + len / 2] * *w);
+                x[s + k] = a + b;
+                x[s + k + len / 2] = a - b;
+            }
+        }
+        len <<= 1;
+    }
 }
 
 /// Test transmitter: chips ('0'/'1' as 0/1) → 2-FSK IQ at `rate`, deviation `dev` Hz, carrier `off` Hz from the centre,
@@ -219,6 +305,13 @@ pub fn chips(s: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fft_finds_a_tone_in_its_bin() {
+        let mut x: Vec<C> = (0..64).map(|n| C::expj(2.0 * std::f64::consts::PI * 5.0 * n as f64 / 64.0)).collect();
+        fft(&mut x);
+        assert!((x[5].re - 64.0).abs() < 1e-9 && x.iter().enumerate().all(|(k, v)| k == 5 || v.abs() < 1e-9));
+    }
 
     #[test]
     fn frames_come_back_from_noisy_inverted_fsk() {
