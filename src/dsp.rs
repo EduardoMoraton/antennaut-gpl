@@ -234,6 +234,17 @@ impl std::ops::AddAssign for C {
         *self = *self + b;
     }
 }
+impl std::ops::MulAssign for C {
+    fn mul_assign(&mut self, b: C) {
+        *self = *self * b;
+    }
+}
+impl std::ops::Mul<f64> for C {
+    type Output = C;
+    fn mul(self, k: f64) -> C {
+        self.scale(k)
+    }
+}
 
 /// In-place forward DFT, X[k] = Σ x[n]·e^(−j2πkn/N); N must be a power of two.
 pub fn fft(x: &mut [C]) {
@@ -340,5 +351,103 @@ mod tests {
                 assert_eq!(got, frame);
             }
         }
+    }
+}
+
+/// IQ at any rate → complex baseband at exactly `out` samples/s around `off` Hz: a mixer, a boxcar decimator to 2–4×
+/// `out`, then a polyphase windowed-sinc low-pass at `bw`/2 evaluated at each output instant (32 taps, 64 phases; cubic
+/// interpolation bent wideband chirps near the band edge). None when the input rate is below `out`.
+pub struct Channel {
+    rot: C,
+    nco: C,
+    n: u32,
+    dec: usize,
+    acc: C,
+    k: usize,
+    /// taps[phase][m] for the fraction phase/PHASES past sample i0, applied to samples i0 − 15 … i0 + 16
+    taps: Vec<[f64; TAPS]>,
+    hist: Vec<C>,
+    ratio: f64,
+    /// the next output instant, in samples from hist[0]
+    t: f64,
+}
+
+const TAPS: usize = 32;
+const PHASES: usize = 64;
+
+impl Channel {
+    pub fn new(rate: f64, off: f64, out: f64, bw: f64) -> Option<Self> {
+        if !(rate >= out && out > 0.0) {
+            return None;
+        }
+        let dec = ((rate / (2.0 * out)).floor() as usize).max(1);
+        let r = rate / dec as f64;
+        let fc = (0.6 * bw / r).min(0.45);
+        let half = (TAPS / 2) as f64;
+        let taps = (0..=PHASES)
+            .map(|p| {
+                let frac = p as f64 / PHASES as f64;
+                let mut h = [0.0; TAPS];
+                for (j, v) in h.iter_mut().enumerate() {
+                    let tau = frac - (j as f64 - (half - 1.0));
+                    let x = std::f64::consts::PI * 2.0 * fc * tau;
+                    let sinc = if x.abs() < 1e-12 { 1.0 } else { x.sin() / x };
+                    *v = sinc * (0.5 + 0.5 * (std::f64::consts::PI * tau / half).cos());
+                }
+                let g: f64 = h.iter().sum();
+                h.map(|v| v / g)
+            })
+            .collect();
+        Some(Channel { rot: C::expj(-2.0 * std::f64::consts::PI * off / rate), nco: C::new(1.0, 0.0), n: 0, dec, acc: C::default(), k: 0, taps, hist: vec![], ratio: r / out, t: half - 1.0 })
+    }
+
+    pub fn run(&mut self, iq: &[f32], out: &mut Vec<C>) {
+        self.feed(iq);
+        while let Some(y) = self.next() {
+            out.push(y);
+        }
+    }
+
+    /// Takes input; outputs then come one at a time from `next`.
+    pub fn feed(&mut self, iq: &[f32]) {
+        let back = TAPS / 2 - 1;
+        let drop = (self.t as usize).saturating_sub(back).min(self.hist.len());
+        self.hist.drain(..drop);
+        self.t -= drop as f64;
+        for p in iq.chunks_exact(2) {
+            let z = C::new(p[0] as f64, p[1] as f64) * self.nco;
+            self.nco = self.nco * self.rot;
+            self.n += 1;
+            if self.n & 1023 == 0 {
+                self.nco = self.nco.scale(1.0 / self.nco.norm().sqrt());
+            }
+            self.acc += z;
+            self.k += 1;
+            if self.k == self.dec {
+                self.hist.push(self.acc.scale(1.0 / self.k as f64));
+                (self.acc, self.k) = (C::default(), 0);
+            }
+        }
+    }
+
+    /// The next output sample, once the input reaches it.
+    pub fn next(&mut self) -> Option<C> {
+        let back = TAPS / 2 - 1;
+        if (self.t as usize) + TAPS / 2 >= self.hist.len() {
+            return None;
+        }
+        let i0 = self.t as usize;
+        let h = &self.taps[((self.t - i0 as f64) * PHASES as f64).round() as usize];
+        let mut y = C::default();
+        for (j, w) in h.iter().enumerate() {
+            y += self.hist[i0 - back + j].scale(*w);
+        }
+        self.t += self.ratio;
+        Some(y)
+    }
+
+    /// Moves the next output instant by `d` output samples (a timing loop's correction).
+    pub fn skew(&mut self, d: f64) {
+        self.t = (self.t + d * self.ratio).max((TAPS / 2 - 1) as f64);
     }
 }

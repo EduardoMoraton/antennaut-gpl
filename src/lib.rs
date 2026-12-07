@@ -3,7 +3,7 @@
 //! records out). Licence: GPL-3.0-or-later; each decoder names the project and files it comes from.
 //!
 //! ABI (no bindings generator): `manifests()`, `create(kind, params) -> handle`, `clock(handle, ms)`, `push(handle,
-//! port, samples, rate, center)`, `take(handle) -> records`, `destroy(handle)`. Strings and buffers go through `alloc`/`dealloc`; a returned
+//! port, samples, rate, center)`, `take(handle) -> records`, `pcm(handle) -> audio`, `destroy(handle)`. Strings and buffers go through `alloc`/`dealloc`; a returned
 //! string is a u64 `ptr << 32 | len` that the caller frees with `dealloc(ptr, len)`.
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -27,6 +27,10 @@ pub trait Node {
     fn param(&mut self, _id: &str, _v: &Value) {}
     /// Wall-clock time (ms since the epoch) when the next block arrived: the slotted modes align to UTC with it.
     fn clock(&mut self, _ms: f64) {}
+    /// Audio produced since the last call, for the manifest's audio output: (sample rate, mono f32 samples).
+    fn pcm(&mut self) -> Option<(f64, Vec<f32>)> {
+        None
+    }
 }
 
 /// A decoder kind: its Antennaut manifest (JSON, `impl` "host") and its maker.
@@ -88,9 +92,18 @@ pub fn take_node(h: u32) -> String {
     Value::Array(recs.into_iter().map(|(port, rec)| json!({ "port": port, "rec": rec })).collect()).to_string()
 }
 
+/// A node's audio since the last call as [rate, samples…] (empty if none).
+pub fn pcm_node(h: u32) -> Vec<f32> {
+    let a = NODES.with(|m| m.borrow_mut().get_mut(&h).and_then(|n| n.pcm()));
+    match a {
+        Some((rate, x)) if !x.is_empty() => std::iter::once(rate as f32).chain(x).collect(),
+        _ => vec![],
+    }
+}
+
 // ---------- the wasm ABI ----------
-fn out(s: String) -> u64 {
-    let b = s.into_bytes().into_boxed_slice();
+fn out(s: impl Into<Vec<u8>>) -> u64 {
+    let b = s.into().into_boxed_slice();
     let (p, n) = (b.as_ptr() as u64, b.len() as u64);
     std::mem::forget(b);
     p << 32 | n
@@ -139,6 +152,15 @@ pub extern "C" fn clock(h: u32, ms: f64) {
 pub extern "C" fn take(h: u32) -> u64 {
     out(take_node(h))
 }
+/// The node's audio as f32 bytes, [rate, samples…], `ptr << 32 | byte length` (0 when none), freed like a string.
+#[no_mangle]
+pub extern "C" fn pcm(h: u32) -> u64 {
+    let x = pcm_node(h);
+    if x.is_empty() {
+        return 0;
+    }
+    out(x.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())
+}
 #[no_mangle]
 pub extern "C" fn destroy(h: u32) {
     NODES.with(|m| m.borrow_mut().remove(&h));
@@ -173,9 +195,11 @@ mod tests {
                     let x: Vec<f32> = (0..n / 4).map(|i| if blk == 2 { (i as f32 * 0.37).sin() } else { 0.5 * rng.gauss() }).collect();
                     push_node(h, "in", &x, Meta { rate, center: 403e6 });
                     take_node(h);
+                    pcm_node(h);
                 }
                 push_node(h, "in", &[], Meta { rate, center: 403e6 });
                 take_node(h);
+                pcm_node(h);
             }
         }
     }
