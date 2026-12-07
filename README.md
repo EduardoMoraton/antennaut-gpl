@@ -42,3 +42,23 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.cf06, dec.gth6 (`src/nodes/cf06.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `demod/mod/cf06ht03mod.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx), which names its GTH frame GTH-6) | GPL-3.0 |
 | dec.wxr301 (`src/nodes/wxr301.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `weathex/weathex301d.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |
 | dec.srsc50 (`src/nodes/srsc50.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `c34/c50dft.c`, `c34/c50iq.c` (zilog80; c50iq also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |
+| dec.capplus, dec.connectplus, dec.capmax, dec.hytera_xpt (`src/nodes/dmrtrunk.rs`), DMR receive chain (`src/nodes/dmr.rs`) | [DSheirer/sdrtrunk](https://github.com/DSheirer/sdrtrunk) `module/decode/dmr/*` (sync, CACH, slot type, BPTC, short LC, CSBK/LC/header factories, the standard, Motorola and Hytera CSBKs and LCs named in each module), `edac/Golay24.java`, `Hamming13/15/17.java`, `CRCDMR.java`, `RS_12_9_DMR.java` (after [dmrshark](https://github.com/nonoo/dmrshark), GPL-3.0) (Dennis Sheirer) | GPL-3.0-or-later |
+| dec.x2tdma (`src/nodes/x2tdma.rs`) | DSD, as kept in [DSD-FME](https://github.com/lwvmobile/dsd-fme): `src/x2tdma_data.c`, `src/x2tdma_voice.c`, the X2-TDMA syncs of `include/dsd.h` (DSD Author) | ISC |
+
+## Partial decoders
+
+- **DMR trunking** (dec.capplus, dec.connectplus, dec.capmax, dec.hytera_xpt): metadata only, repeater outbound bursts
+  only (no inbound/MS or direct-mode syncs). Channels stay logical numbers (no LSN/LPCN → frequency table). Not
+  decoded: MBC continuation blocks (absolute channel frequencies), Cap+ site status continuation segments, talker
+  alias, GPS, PI headers, data blocks, voice. CSBKs SDRTrunk leaves undecoded come raw. Hard-decision FEC only (no
+  soft/turbo BPTC, no RS or CRC correction).
+- **dec.x2tdma**: data bursts give timeslot, colour code and burst type; voice superframes give the embedded link
+  control. DSD has no FEC for it, so a value is reported only when two in a row agree. DSD never decoded the link
+  control word: its fields here follow the P25 LCW it was meant for, and are unverified on air. Read inverted by
+  default, as DSD does.
+
+## Left out
+
+- **dec.tetrapol**: the only open receiver, tetrapol-kit (brmlab), ships the GPL-2.0 text with no "or later" and no
+  per-file notices, so its licence is unclear. Its air interface (PAS 0001-2) also carries a TETRAPOL Forum notice
+  forbidding use without written permission.

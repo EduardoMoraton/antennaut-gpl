@@ -5,6 +5,8 @@ pub mod afsk;
 pub mod bits;
 pub mod cf06;
 pub mod dfm;
+pub mod dmr;
+pub mod dmrtrunk;
 pub mod edacs;
 pub mod fleetsync;
 pub mod flex;
@@ -21,6 +23,7 @@ pub mod smartnet;
 pub mod sonde;
 pub mod srsc50;
 pub mod wxr301;
+pub mod x2tdma;
 
 macro_rules! kinds {
     ($($k:expr),* $(,)?) => {
@@ -31,7 +34,7 @@ macro_rules! kinds {
     };
 }
 
-kinds![dfm::KIND, m10::KIND, rs92::KIND, lms6::KIND, flex::KIND, golay::KIND, edacs::KIND, smartnet::KIND, mdc1200::KIND, fleetsync::KIND, ltr::KIND, meisei::KIND, mrz::KIND, mts01::KIND, cf06::KIND_CF06, cf06::KIND_GTH6, wxr301::KIND, srsc50::KIND];
+kinds![dfm::KIND, m10::KIND, rs92::KIND, lms6::KIND, flex::KIND, golay::KIND, edacs::KIND, smartnet::KIND, mdc1200::KIND, fleetsync::KIND, ltr::KIND, meisei::KIND, mrz::KIND, mts01::KIND, cf06::KIND_CF06, cf06::KIND_GTH6, wxr301::KIND, srsc50::KIND, dmrtrunk::KIND_CAPPLUS, dmrtrunk::KIND_CONNECTPLUS, dmrtrunk::KIND_CAPMAX, dmrtrunk::KIND_HYTERA_XPT, x2tdma::KIND];
 
 /// A node for the ABI tests: a record every `every` samples.
 #[cfg(test)]
