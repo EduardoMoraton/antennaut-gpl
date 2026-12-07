@@ -16,54 +16,15 @@ use super::afsk::Resampler;
 use crate::Meta;
 use std::collections::VecDeque;
 use std::f64::consts::PI;
-use std::ops::{Add, Mul, Sub};
 
-// ---------- complex numbers and the FFT ----------
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct C {
-    pub re: f32,
-    pub im: f32,
-}
-pub const fn c(re: f32, im: f32) -> C {
-    C { re, im }
-}
-impl C {
-    pub fn cis(ph: f64) -> C {
-        c(ph.cos() as f32, ph.sin() as f32)
-    }
-    pub fn conj(self) -> C {
-        c(self.re, -self.im)
-    }
-    pub fn norm(self) -> f32 {
-        self.re * self.re + self.im * self.im
-    }
-    pub fn abs(self) -> f32 {
-        self.norm().sqrt()
-    }
-    pub fn scale(self, k: f32) -> C {
-        c(self.re * k, self.im * k)
-    }
-}
-impl Add for C {
-    type Output = C;
-    fn add(self, o: C) -> C {
-        c(self.re + o.re, self.im + o.im)
-    }
-}
-impl Sub for C {
-    type Output = C;
-    fn sub(self, o: C) -> C {
-        c(self.re - o.re, self.im - o.im)
-    }
-}
-impl Mul for C {
-    type Output = C;
-    fn mul(self, o: C) -> C {
-        c(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re)
-    }
+// ---------- the FFT ----------
+pub use crate::dsp::C;
+pub const fn c(re: f64, im: f64) -> C {
+    C::new(re, im)
 }
 
-/// A complex FFT of any length (mixed radix, decimation in time; factors other than 2, 3, 4, 5 by a plain DFT).
+/// A complex FFT of any length (mixed radix, decimation in time; factors other than 2, 3, 4 by a plain DFT): the slot and
+/// frame lengths of these modes (864, 59040 = 2⁵·3²·5·41…) are not powers of two, which `dsp::fft` needs.
 pub struct Fft {
     n: usize,
     f: Vec<usize>,
@@ -87,7 +48,7 @@ impl Fft {
             }
             p += 2;
         }
-        let tw = (0..n).map(|k| C::cis(-2.0 * PI * k as f64 / n as f64)).collect();
+        let tw = (0..n).map(|k| C::expj(-2.0 * PI * k as f64 / n as f64)).collect();
         Fft { n, f, tw }
     }
     /// In place; `inverse` without the 1/n.
@@ -127,7 +88,7 @@ impl Fft {
                 }
             }
             3 => {
-                let h = (3f32).sqrt() / 2.0;
+                let h = 3f64.sqrt() / 2.0;
                 for u in 0..m {
                     let a = out[u];
                     let b = out[u + m] * tw[u * stride];
@@ -630,19 +591,19 @@ mod tests {
     #[test]
     fn fft_matches_a_plain_dft() {
         for n in [1usize, 2, 8, 12, 30, 49, 64, 105, 162, 221] {
-            let x: Vec<C> = (0..n).map(|i| c((i as f32 * 0.7).sin(), (i as f32 * 0.3).cos())).collect();
+            let x: Vec<C> = (0..n).map(|i| c((i as f64 * 0.7).sin(), (i as f64 * 0.3).cos())).collect();
             let mut y = x.clone();
             Fft::new(n).run(&mut y, false);
             for k in 0..n {
                 let mut s = C::default();
                 for (i, v) in x.iter().enumerate() {
-                    s = s + *v * C::cis(-2.0 * PI * (i * k) as f64 / n as f64);
+                    s = s + *v * C::expj(-2.0 * PI * (i * k) as f64 / n as f64);
                 }
-                assert!((s - y[k]).abs() < 1e-3 * n as f32, "n {n} k {k}");
+                assert!((s - y[k]).abs() < 1e-9 * n as f64, "n {n} k {k}");
             }
             Fft::new(n).run(&mut y, true);
             for (a, b) in x.iter().zip(&y) {
-                assert!((*a - b.scale(1.0 / n as f32)).abs() < 1e-4);
+                assert!((*a - b.scale(1.0 / n as f64)).abs() < 1e-12);
             }
         }
     }

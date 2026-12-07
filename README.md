@@ -42,8 +42,17 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.cf06, dec.gth6 (`src/nodes/cf06.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `demod/mod/cf06ht03mod.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx), which names its GTH frame GTH-6) | GPL-3.0 |
 | dec.wxr301 (`src/nodes/wxr301.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `weathex/weathex301d.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |
 | dec.srsc50 (`src/nodes/srsc50.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `c34/c50dft.c`, `c34/c50iq.c` (zilog80; c50iq also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |
+| dec.rsid (`src/nodes/rsid.rs`) | [fldigi](https://github.com/w1hkj/fldigi) `src/rsid/rsid.cxx`, `src/rsid/rsid_defs.cxx`, `src/include/rsid.h` (Dave Freese W1HKJ, Stelios Bounanos M0GLD, John Douyere VK2ETA; RSID by Patrick Lindecker F6CTE) | GPL-3.0-or-later |
+| dec.throb (`src/nodes/throb.rs`) | [fldigi](https://github.com/w1hkj/fldigi) `src/throb/throb.cxx`, `src/include/throb.h` (Dave Freese W1HKJ, Joe Veldhuis KD8ATU; from gMFSK by Tomi Manninen OH2BNS) | GPL-3.0-or-later |
+| dec.mt63 (`src/nodes/mt63.rs`) | [fldigi](https://github.com/w1hkj/fldigi) `src/mt63/mt63base.cxx`, `src/mt63/dsp.cxx`, `src/include/dsp.h`, `src/mt63/symbol.dat`, `src/mt63/mt63intl.dat`, `src/mt63/mt63.cxx` (Pawel Jalocha SP9VRC, Dave Freese W1HKJ) | GPL-3.0-or-later |
+| dec.horus (`src/nodes/horus.rs`) | [horusdemodlib](https://github.com/projecthorus/horusdemodlib) `src/horus_l2.c`, `src/horus_api.c` (David Rowe), `src/golay23.c` (Tomas Härdin, David Rowe), `src/fsk.c` from codec2 (Brady O'Brien, David Rowe), packet formats of `horusdemodlib/decoder.py`, `delegates.py` (Mark Jessop VK5QI) | LGPL-2.1, used under GPL-3.0-or-later |
 | dec.fst4 (`src/nodes/fst4.rs`), shared slot clock, FFT and LDPC (`src/nodes/wsjt.rs`), 77-bit messages (`src/nodes/pack77.rs`) | [WSJT-X](https://sourceforge.net/projects/wsjt/) ([mirror](https://github.com/WSJTX/wsjtx)) `lib/fst4_decode.f90`, `lib/fst4/*` (genfst4, get_fst4_bitmetrics, fst4_baseline, get_crc24, decode240_101/74, LDPC(240,101) and (240,74) tables), `lib/77bit/packjt77.f90`, `lib/platanh.f90` (Joe Taylor K1JT, Steve Franke K9AN and the WSJT Development Group) | GPL-3.0-or-later |
 | dec.msk144 (`src/nodes/msk144.rs`) | [WSJT-X](https://sourceforge.net/projects/wsjt/) `lib/mskrtd.f90`, `analytic.f90`, `msk144spd.f90`, `msk144sync.f90`, `msk144_freq_search.f90`, `msk144decodeframe.f90`, `genmsk_128_90.f90`, `encode_128_90.f90`, `bpdecode128_90.f90`, `crc13.cpp`, LDPC(128,90) tables, `msk40spd.f90`, `msk40sync.f90`, `msk40decodeframe.f90`, `encode_msk40.f90`, `hash.f90`; `nhash.c` (Bob Jenkins' lookup3, public domain) | GPL-3.0-or-later (`nhash.c`: public domain) |
+
+Partial: dec.rsid searches upper-sideband audio only, centre to one FFT bin (5.4 Hz). dec.throb finds its carrier itself
+(300–3000 Hz); no reverse sideband. dec.mt63 expects the signal centred on 1500 Hz (it follows ±8 carriers); squelch
+fixed. dec.horus decodes v1 and v2 binary packets; Horus v3 (ASN.1) and the RTTY modes are not ported, and payload IDs
+stay numbers (horusdemodlib fetches their callsigns from the network).
 
 ## What the weak-signal decoders leave out
 

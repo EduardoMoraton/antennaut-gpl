@@ -24,6 +24,7 @@
 use super::afsk::Resampler;
 use super::pack77::{unpack77, Hashes, Msg};
 use super::wsjt::{c, crc_bits, num, Fft, Ldpc, C, FS};
+use crate::dsp::fft;
 use crate::{Kind, Meta, Node};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -72,7 +73,7 @@ fn sync_wave(s8: &[i8; 8]) -> [C; 42] {
     for (k, b) in [1, 3, 5].iter().enumerate() {
         i[12 * k..12 * k + 12].copy_from_slice(&p.map(|v| v * s[*b]));
     }
-    std::array::from_fn(|k| c(i[k], q[k]))
+    std::array::from_fn(|k| c(i[k] as f64, q[k] as f64))
 }
 
 #[derive(Default)]
@@ -126,7 +127,7 @@ impl Msk {
             return;
         }
         let cdat = analytic(d, 1.0 / rms);
-        let pow: Vec<f32> = (0..8).map(|i| cdat[i * NSPM..(i + 1) * NSPM].iter().map(|v| v.norm()).sum::<f32>() * rms * rms).collect();
+        let pow: Vec<f32> = (0..8).map(|i| cdat[i * NSPM..(i + 1) * NSPM].iter().map(|v| v.norm() as f32).sum::<f32>() * rms * rms).collect();
         let pmax = pow.iter().copied().fold(0.0, f32::max);
         let pavg = pow.iter().sum::<f32>() / 8.0;
         let h = &mut self.hashes;
@@ -177,31 +178,32 @@ impl Msk {
 
 /// analytic: the block (scaled by `fac`) → analytic signal, band-passed to 1500 ± 1100 Hz (raised cosine, β = 0.1).
 fn analytic(d: &[f32], fac: f32) -> Vec<C> {
-    static H: OnceLock<(Fft, Vec<f32>)> = OnceLock::new();
-    let (fft, h) = H.get_or_init(|| {
+    static H: OnceLock<Vec<f64>> = OnceLock::new();
+    let h = H.get_or_init(|| {
         let (t, beta, df) = (1.0 / 2000.0, 0.1, FS / NFFT1 as f64);
-        let h = (0..=NFFT1 / 2)
+        (0..=NFFT1 / 2)
             .map(|i| {
                 let f = (i as f64 * df - 1500.0).abs();
                 if f <= (1.0 - beta) / (2.0 * t) {
                     1.0
                 } else if f <= (1.0 + beta) / (2.0 * t) {
-                    (0.5 * (1.0 + (PI * t / beta * (f - (1.0 - beta) / (2.0 * t))).cos())) as f32
+                    0.5 * (1.0 + (PI * t / beta * (f - (1.0 - beta) / (2.0 * t))).cos())
                 } else {
                     0.0
                 }
             })
-            .collect();
-        (Fft::new(NFFT1), h)
+            .collect()
     });
     let k = 2.0 / NFFT1 as f32 * fac;
-    let mut x: Vec<C> = (0..NFFT1).map(|i| c(d.get(i).map_or(0.0, |v| v * k), 0.0)).collect();
-    fft.run(&mut x, false);
+    let mut x: Vec<C> = (0..NFFT1).map(|i| c(d.get(i).map_or(0.0, |v| (v * k) as f64), 0.0)).collect();
+    fft(&mut x);
     for (i, v) in x.iter_mut().enumerate() {
-        *v = if i <= NFFT1 / 2 { v.scale(h[i]) } else { C::default() };
+        // the inverse by conjugation: conj(fft(conj(X)))
+        *v = if i <= NFFT1 / 2 { v.scale(h[i]).conj() } else { C::default() };
     }
     x[0] = x[0].scale(0.5);
-    fft.run(&mut x, true);
+    fft(&mut x);
+    x.iter_mut().for_each(|v| *v = v.conj());
     x
 }
 
@@ -264,7 +266,7 @@ fn sync(sp: &Spec, cdat: &[C], mask: &[i32], ntol: f64, delf: f64, npeaks: usize
         let mut cf = vec![C::default(); n];
         for (i, &m) in mask.iter().enumerate() {
             if m == 1 && (i + 1) * n <= cdat.len() {
-                let ph = C::cis(-w * (i * n) as f64);
+                let ph = C::expj(-w * (i * n) as f64);
                 for (a, b) in cf.iter_mut().zip(&cdat[i * n..(i + 1) * n]) {
                     *a = *a + *b * ph;
                 }
@@ -273,7 +275,7 @@ fn sync(sp: &Spec, cdat: &[C], mask: &[i32], ntol: f64, delf: f64, npeaks: usize
         let (sr, si) = ((-w).cos(), (-w).sin());
         let (mut zr, mut zi) = (1f64, 0f64);
         for v in cf.iter_mut() {
-            *v = *v * c(zr as f32, zi as f32);
+            *v = *v * c(zr, zi);
             (zr, zi) = (zr * sr - zi * si, zr * si + zi * sr);
         }
         // the circular correlation with the sync words, by FFT
@@ -283,7 +285,7 @@ fn sync(sp: &Spec, cdat: &[C], mask: &[i32], ntol: f64, delf: f64, npeaks: usize
             *a = *a * b.conj();
         }
         fft.run(&mut x, true);
-        let xcc: Vec<f32> = x.iter().map(|v| v.abs() / n as f32).collect();
+        let xcc: Vec<f32> = x.iter().map(|v| (v.abs() / n as f64) as f32).collect();
         let xb = xcc.iter().copied().fold(0.0, f32::max) * fac;
         if best.as_ref().is_none_or(|b| xb > b.0) {
             best = Some((xb, ferr, cf, xcc));
@@ -329,18 +331,18 @@ fn softbits(c: &[C], sp: &Spec) -> Vec<f32> {
             z = z + c[a + k] * cb[k].conj();
         }
     }
-    let ph = C::cis(-(z.im as f64).atan2(z.re as f64));
+    let ph = C::expj(-(z.im as f64).atan2(z.re as f64));
     let c: Vec<C> = c.iter().map(|v| *v * ph).collect();
     let p = pp();
     let nb = n / 6;
     let mut sb = vec![0f32; nb];
-    sb[0] = (0..6).map(|i| c[i].im * p[6 + i]).sum::<f32>() + (0..6).map(|i| c[n - 6 + i].im * p[i]).sum::<f32>();
-    sb[1] = (0..12).map(|i| c[i].re * p[i]).sum();
+    sb[0] = (0..6).map(|i| c[i].im as f32 * p[6 + i]).sum::<f32>() + (0..6).map(|i| c[n - 6 + i].im as f32 * p[i]).sum::<f32>();
+    sb[1] = (0..12).map(|i| c[i].re as f32 * p[i]).sum();
     for i in 2..=nb / 2 {
         let a = (i - 1) * 12 - 6;
-        sb[2 * i - 2] = (0..12).map(|k| c[a + k].im * p[k]).sum();
+        sb[2 * i - 2] = (0..12).map(|k| c[a + k].im as f32 * p[k]).sum();
         let b = (i - 1) * 12;
-        sb[2 * i - 1] = (0..12).map(|k| c[b + k].re * p[k]).sum();
+        sb[2 * i - 1] = (0..12).map(|k| c[b + k].re as f32 * p[k]).sum();
     }
     sb
 }
@@ -391,11 +393,11 @@ fn spd(cbig: &[C], sp: &Spec, dec: &mut impl FnMut(&[C], f32) -> Option<Msg>) ->
         let ns = sp.step * istp;
         let mut t: Vec<C> = cbig[ns..ns + nspm].iter().map(|v| *v * *v).collect();
         for i in 0..12 {
-            t[i] = t[i].scale(rcw[i]);
-            t[nspm - 12 + i] = t[nspm - 12 + i].scale(rcw[11 - i]);
+            t[i] = t[i].scale(rcw[i] as f64);
+            t[nspm - 12 + i] = t[nspm - 12 + i].scale(rcw[11 - i] as f64);
         }
         fft.run(&mut t, false);
-        let spec: Vec<f32> = t.iter().map(|v| v.norm()).collect();
+        let spec: Vec<f32> = t.iter().map(|v| v.norm() as f32).collect();
         let peak = |(a, b): (usize, usize)| {
             let k = (a..=b).max_by(|&x, &y| spec[x].total_cmp(&spec[y])).unwrap_or(a);
             let den = t[k].scale(2.0) - t[k - 1] - t[k + 1];

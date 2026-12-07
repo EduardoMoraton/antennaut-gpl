@@ -226,7 +226,7 @@ fn candidates(big: &[C], g: &Geo, minsync: f32) -> Vec<(f64, f32, f32)> {
     let s: Vec<f32> = (-inb..=inb)
         .map(|i| {
             let j0 = (i as f64 * r).round() as isize;
-            (j0 - ndh..=j0 + ndh).map(|j| big[j.rem_euclid(n1) as usize].norm()).sum()
+            (j0 - ndh..=j0 + ndh).map(|j| big[j.rem_euclid(n1) as usize].norm() as f32).sum()
         })
         .collect();
     let mut s2 = vec![0f32; len];
@@ -274,7 +274,7 @@ fn downsample(big: &[C], g: &Geo, f0: f64, ifft: &Fft) -> Vec<C> {
         c1[n2 - i] = big[(i0 - i as isize).rem_euclid(n1) as usize];
     }
     ifft.run(&mut c1, true);
-    let k = 1.0 / n2 as f32;
+    let k = 1.0 / n2 as f64;
     c1.iter_mut().for_each(|v| *v = v.scale(k));
     c1
 }
@@ -290,7 +290,7 @@ fn sync(cd: &[C], i0: isize, t1: &[C], t2: &[C]) -> f32 {
                 z = z + cd[i as usize] * w.conj();
             }
         }
-        z.abs() / nz as f32
+        (z.abs() / nz as f64) as f32
     };
     let n = NSS as isize;
     at(i0, t1) + at(i0 + 38 * n, t2) + at(i0 + 76 * n, t1) + at(i0 + 114 * n, t2) + at(i0 + 152 * n, t1)
@@ -303,7 +303,7 @@ fn sync_templates(fc: f64, fs2: f64) -> (Vec<C>, Vec<C>) {
         for &t in w {
             let dphi = 2.0 * PI * (t as f64 - 1.5) / NSS as f64 + 2.0 * PI * fc / fs2;
             for _ in 0..NSS {
-                v.push(C::cis(ph));
+                v.push(C::expj(ph));
                 ph = (ph + dphi) % (2.0 * PI);
             }
         }
@@ -346,7 +346,7 @@ fn sync_search(cd: &[C], fs2: f64, baud: f64) -> (f32, f64, isize) {
 /// get_fst4_bitmetrics: soft bits from 1-, 2-, 4- and 8-symbol noncoherent sequences (320 × 4), and the symbol
 /// powers; None when the sync symbols do not read.
 fn bitmetrics(cd: &[C]) -> Option<(Vec<[f32; 4]>, Vec<[f32; 4]>)> {
-    let ci: Vec<Vec<C>> = (0..4).map(|t| (0..NSS).map(|j| C::cis(2.0 * PI * (t as f64 - 1.5) * j as f64 / NSS as f64)).collect()).collect();
+    let ci: Vec<Vec<C>> = (0..4).map(|t| (0..NSS).map(|j| C::expj(2.0 * PI * (t as f64 - 1.5) * j as f64 / NSS as f64)).collect()).collect();
     let mut cs = vec![[C::default(); 4]; NN];
     let mut s4 = vec![[0f32; 4]; NN];
     for k in 0..NN {
@@ -356,7 +356,7 @@ fn bitmetrics(cd: &[C]) -> Option<(Vec<[f32; 4]>, Vec<[f32; 4]>)> {
                 z = z + cd[k * NSS + j] * ci[t][j].conj();
             }
             cs[k][t] = z;
-            s4[k][t] = z.norm();
+            s4[k][t] = z.norm() as f32;
         }
     }
     let argmax = |v: &[f32; 4]| (0..4).max_by(|&a, &b| v[a].total_cmp(&v[b])).unwrap_or(0);
@@ -392,24 +392,24 @@ fn bitmetrics(cd: &[C]) -> Option<(Vec<[f32; 4]>, Vec<[f32; 4]>)> {
     for k in (0..NN).step_by(8) {
         let c1: Vec<[C; 4]> = (0..8).map(|m| [0, 1, 2, 3].map(|n| cs[k + m][GRAY[n]])).collect();
         for m in 0..8 {
-            let s: Vec<f32> = c1[m].iter().map(|z| z.abs()).collect();
+            let s: Vec<f32> = c1[m].iter().map(|z| z.abs() as f32).collect();
             metric(&s, 2, &mut bm, 2 * (k + m), 0);
         }
         // consecutive symbols' phases differ by π (tones at -1.5…1.5 baud), hence the minus
         let c2: Vec<Vec<C>> = (0..4).map(|m| (0..16).map(|is| c1[2 * m][is / 4] - c1[2 * m + 1][is % 4]).collect()).collect();
         for m in 0..4 {
-            let s: Vec<f32> = c2[m].iter().map(|z| z.abs()).collect();
+            let s: Vec<f32> = c2[m].iter().map(|z| z.abs() as f32).collect();
             metric(&s, 4, &mut bm, 2 * k + 4 * m, 1);
         }
         let c4: Vec<Vec<C>> = (0..2).map(|m| (0..256).map(|is| c2[2 * m][is / 16] + c2[2 * m + 1][is % 16]).collect()).collect();
         for m in 0..2 {
-            let s: Vec<f32> = c4[m].iter().map(|z| z.abs()).collect();
+            let s: Vec<f32> = c4[m].iter().map(|z| z.abs() as f32).collect();
             metric(&s, 8, &mut bm, 2 * k + 8 * m, 2);
         }
         let mut s = vec![0f32; 65536];
         for i in 0..256 {
             for j in 0..256 {
-                s[i * 256 + j] = (c4[0][i] + c4[1][j]).abs();
+                s[i * 256 + j] = (c4[0][i] + c4[1][j]).abs() as f32;
             }
         }
         metric(&s, 16, &mut bm, 2 * k, 3);
@@ -453,7 +453,7 @@ fn decode(buf: &[f32], period: u32, beacon: bool, h: &mut Hashes) -> Vec<Decode>
     let n1 = g.nfft1();
     let mut big = vec![C::default(); n1];
     for (b, p) in big.iter_mut().zip(buf.chunks_exact(2)) {
-        *b = c(p[0], p[1]);
+        *b = c(p[0] as f64, p[1] as f64);
     }
     if big.iter().all(|v| v.norm() == 0.0) {
         return vec![];
