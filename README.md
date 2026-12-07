@@ -42,3 +42,16 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.cf06, dec.gth6 (`src/nodes/cf06.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `demod/mod/cf06ht03mod.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx), which names its GTH frame GTH-6) | GPL-3.0 |
 | dec.wxr301 (`src/nodes/wxr301.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `weathex/weathex301d.c` (zilog80; also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |
 | dec.srsc50 (`src/nodes/srsc50.rs`) | [rs1729/RS](https://github.com/rs1729/RS) `c34/c50dft.c`, `c34/c50iq.c` (zilog80; c50iq also in [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx)) | GPL-3.0 |
+| dec.chirpchat (`src/nodes/chirpchat.rs`), chirp receiver (`src/nodes/css.rs`) | [SDRangel](https://github.com/f4exb/sdrangel) `plugins/channelrx/demodchirpchat/chirpchatdemodsink.cpp`, `chirpchatdemoddecoder*.cpp` (ASCII, TTY, LoRa; the LoRa coding "inspired by" [LoRa-SDR](https://github.com/myriadrf/LoRa-SDR)), test encoder after `plugins/channeltx/modchirpchat/chirpchatmodencoderlora.cpp` (Edouard Griffiths, F4EXB) | GPL-3.0-or-later |
+| dec.sat.fox (`src/nodes/fox.rs`), Reed-Solomon (`src/nodes/rs.rs`, written from the code's definition) | [FoxTelem](https://github.com/ac2cz/FoxTelem) `src/decoder/Code8b10b.java`, `SlowSpeedBitStream.java`, `HighSpeedBitStream.java`, `src/telemetry/frames/SlowSpeedHeader.java`, `Header.java` (Chris E. Thompson G0KLA/AC2CZ, amsat.org); its `fec/RsCodeWord.java` (CC BY-NC-SA) not used | GPL-3.0-or-later |
+
+## Gaps
+
+Decoders that are partial say here what they leave out. All were tested only with synthetic signals from encoders
+written after the sources' framing (noise, carrier offset, drift), not with recordings.
+
+- dec.chirpchat: no FT coding (FT8's LDPC and message packing). The LoRa coding is SDRangel's model (every symbol with
+  SF − DE bits), which matches real LoRa chips only at SF11/12 with DE 2, as SDRangel's own notes say.
+- dec.sat.fox: header (spacecraft, resets, uptime, frame type) and payload bytes only; the payload layouts and unit
+  conversions (FoxTelem's spacecraft files) and the extended header of later spacecraft (Fox id 0) are not ported.
+  High-speed frames come out whole as bytes.
