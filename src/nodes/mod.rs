@@ -4,10 +4,13 @@ use crate::Kind;
 pub mod afsk;
 pub mod bits;
 pub mod cf06;
+pub mod codec2;
 pub mod dfm;
 pub mod edacs;
 pub mod fleetsync;
 pub mod flex;
+pub mod freedata;
+pub mod freedv;
 pub mod golay;
 pub mod horus;
 pub mod lms6;
@@ -35,7 +38,7 @@ macro_rules! kinds {
     };
 }
 
-kinds![dfm::KIND, m10::KIND, rs92::KIND, lms6::KIND, flex::KIND, golay::KIND, edacs::KIND, smartnet::KIND, mdc1200::KIND, fleetsync::KIND, ltr::KIND, meisei::KIND, mrz::KIND, mts01::KIND, cf06::KIND_CF06, cf06::KIND_GTH6, wxr301::KIND, srsc50::KIND, rsid::KIND, throb::KIND, horus::KIND, mt63::KIND];
+kinds![dfm::KIND, m10::KIND, rs92::KIND, lms6::KIND, flex::KIND, golay::KIND, edacs::KIND, smartnet::KIND, mdc1200::KIND, fleetsync::KIND, ltr::KIND, meisei::KIND, mrz::KIND, mts01::KIND, cf06::KIND_CF06, cf06::KIND_GTH6, wxr301::KIND, srsc50::KIND, rsid::KIND, throb::KIND, horus::KIND, mt63::KIND, freedv::KIND, freedata::KIND];
 
 /// A node for the ABI tests: a record every `every` samples.
 #[cfg(test)]
