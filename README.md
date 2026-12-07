@@ -50,6 +50,7 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.sat.fox (`src/nodes/fox.rs`), Reed-Solomon (`src/nodes/rs.rs`, written from the code's definition) | [FoxTelem](https://github.com/ac2cz/FoxTelem) `src/decoder/Code8b10b.java`, `SlowSpeedBitStream.java`, `HighSpeedBitStream.java`, `src/telemetry/frames/SlowSpeedHeader.java`, `Header.java` (Chris E. Thompson G0KLA/AC2CZ, amsat.org); its `fec/RsCodeWord.java` (CC BY-NC-SA) not used | GPL-3.0-or-later |
 | dec.mobitex (`src/nodes/mobitex.rs`) | [gr-satellites](https://github.com/daniestevez/gr-satellites) `python/components/deframers/mobitex_deframer.py` (Daniel Estevez, Fabian P. Schmidt), `python/mobitex_to_datablocks.py`, `python/mobitex_fec.py` (Fabian P. Schmidt); GNU Radio's LFSR (`gr-digital/include/gnuradio/digital/lfsr.h`) and block interleaver (`gr-blocks/include/gnuradio/blocks/blockinterleaving.h`) | GPL-3.0-or-later |
 | dec.elrs (`src/nodes/elrs.rs`) | [ExpressLRS](https://github.com/ExpressLRS/ExpressLRS) `src/lib/OTA/OTA.h`, `OTA.cpp`, `src/lib/CRC/crc.cpp`, `src/lib/FHSS/FHSS.cpp`, `src/src/common.cpp`, `src/include/common.h`, `src/src/tx_main.cpp` (ExpressLRS contributors); LoRa receiver and coding from SDRangel as for dec.chirpchat | GPL-3.0 |
+| dec.ryfi (`src/nodes/ryfi.rs`) | [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) `decoder_modules/ryfi_decoder/src/main.cpp`, `ryfi/framing.cpp`, `conv_codec.cpp`, `rs_codec.cpp` (scrambler sequence), `frame.cpp`, `packet.h`, `receiver.cpp` (Alexandre Rouma); coding conventions of [libcorrect](https://github.com/quiet/libcorrect) (Brian Armstrong), no code taken | GPL-3.0 (libcorrect BSD-3-Clause) |
 
 Partial: dec.rsid searches upper-sideband audio only, centre to one FFT bin (5.4 Hz). dec.throb finds its carrier itself
 (300–3000 Hz); no reverse sideband. dec.mt63 expects the signal centred on 1500 Hz (it follows ±8 carriers); squelch
@@ -64,6 +65,8 @@ not ported. dec.elrs covers the 433/900 MHz LoRa rates (SX127x, LR1121) and list
 input band (the sync channel, mid-domain, carries the sync packets that seed the CRC check); it does not follow the hop
 sequence (that needs the whole UID), 2.4 GHz (long-interleaver LoRa, FLRC) and FSK rates are out, and type-0 packets
 are read as RC data even when they are downlink link statistics. Its real-LoRa coding (first block at SF − 2 bits, one
-bin offset) and the SF5/SF6 modes are unverified against hardware. dec.chirpchat, dec.sat.fox, dec.mobitex and
-dec.elrs were tested only with synthetic signals from encoders written after the sources' framing (noise, carrier
-offset, drift).
+bin offset) and the SF5/SF6 modes are unverified against hardware. dec.ryfi has its own demodulator (Gardner timing,
+Costas loop) in place of SDR++'s Mueller-Müller chain and needs 1 MS/s or more centred on the signal; it gives packets
+only, not the symbol diagram. dec.chirpchat, dec.sat.fox, dec.mobitex, dec.elrs and dec.ryfi were tested only with
+synthetic signals from encoders written after the sources' framing (noise, carrier offset, drift). dec.angel61 is not
+ported: SDRangel's Angel61 modem needs a neural vocoder (Vocos) and Opus for its voice, too large for the pack.

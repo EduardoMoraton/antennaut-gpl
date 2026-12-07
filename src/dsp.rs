@@ -391,6 +391,18 @@ impl Channel {
     }
 
     pub fn run(&mut self, iq: &[f32], out: &mut Vec<C>) {
+        self.feed(iq);
+        while let Some(y) = self.next() {
+            out.push(y);
+        }
+    }
+
+    /// Takes input; outputs then come one at a time from `next`.
+    pub fn feed(&mut self, iq: &[f32]) {
+        let back = TAPS / 2 - 1;
+        let drop = (self.t as usize).saturating_sub(back).min(self.hist.len());
+        self.hist.drain(..drop);
+        self.t -= drop as f64;
         for p in iq.chunks_exact(2) {
             let z = C::new(p[0] as f64, p[1] as f64) * self.nco;
             self.nco = self.nco * self.rot;
@@ -405,19 +417,26 @@ impl Channel {
                 (self.acc, self.k) = (C::default(), 0);
             }
         }
+    }
+
+    /// The next output sample, once the input reaches it.
+    pub fn next(&mut self) -> Option<C> {
         let back = TAPS / 2 - 1;
-        while (self.t as usize) + TAPS / 2 < self.hist.len() {
-            let i0 = self.t as usize;
-            let h = &self.taps[((self.t - i0 as f64) * PHASES as f64).round() as usize];
-            let mut y = C::default();
-            for (j, w) in h.iter().enumerate() {
-                y += self.hist[i0 - back + j].scale(*w);
-            }
-            out.push(y);
-            self.t += self.ratio;
+        if (self.t as usize) + TAPS / 2 >= self.hist.len() {
+            return None;
         }
-        let drop = (self.t as usize).saturating_sub(back);
-        self.hist.drain(..drop.min(self.hist.len()));
-        self.t -= drop as f64;
+        let i0 = self.t as usize;
+        let h = &self.taps[((self.t - i0 as f64) * PHASES as f64).round() as usize];
+        let mut y = C::default();
+        for (j, w) in h.iter().enumerate() {
+            y += self.hist[i0 - back + j].scale(*w);
+        }
+        self.t += self.ratio;
+        Some(y)
+    }
+
+    /// Moves the next output instant by `d` output samples (a timing loop's correction).
+    pub fn skew(&mut self, d: f64) {
+        self.t = (self.t + d * self.ratio).max((TAPS / 2 - 1) as f64);
     }
 }
