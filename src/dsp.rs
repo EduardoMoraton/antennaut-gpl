@@ -344,7 +344,8 @@ mod tests {
 }
 
 /// IQ at any rate → complex baseband at exactly `out` samples/s around `off` Hz: a mixer, a boxcar decimator to 2–4×
-/// `out`, a 31-tap low-pass at `bw`/2 and cubic (Catmull-Rom) interpolation. None when the input rate is below `out`.
+/// `out`, then a polyphase windowed-sinc low-pass at `bw`/2 evaluated at each output instant (32 taps, 64 phases; cubic
+/// interpolation bent wideband chirps near the band edge). None when the input rate is below `out`.
 pub struct Channel {
     rot: C,
     nco: C,
@@ -352,13 +353,16 @@ pub struct Channel {
     dec: usize,
     acc: C,
     k: usize,
-    taps: Vec<f32>,
+    /// taps[phase][m] for the fraction phase/PHASES past sample i0, applied to samples i0 − 15 … i0 + 16
+    taps: Vec<[f64; TAPS]>,
     hist: Vec<C>,
-    at: usize,
     ratio: f64,
+    /// the next output instant, in samples from hist[0]
     t: f64,
-    y: [C; 4],
 }
+
+const TAPS: usize = 32;
+const PHASES: usize = 64;
 
 impl Channel {
     pub fn new(rate: f64, off: f64, out: f64, bw: f64) -> Option<Self> {
@@ -367,8 +371,23 @@ impl Channel {
         }
         let dec = ((rate / (2.0 * out)).floor() as usize).max(1);
         let r = rate / dec as f64;
-        let taps = lowpass((bw / 2.0 / r).min(0.45), 31);
-        Some(Channel { rot: C::expj(-2.0 * std::f64::consts::PI * off / rate), nco: C::new(1.0, 0.0), n: 0, dec, acc: C::default(), k: 0, hist: vec![C::default(); taps.len()], taps, at: 0, ratio: r / out, t: 0.0, y: [C::default(); 4] })
+        let fc = (0.6 * bw / r).min(0.45);
+        let half = (TAPS / 2) as f64;
+        let taps = (0..=PHASES)
+            .map(|p| {
+                let frac = p as f64 / PHASES as f64;
+                let mut h = [0.0; TAPS];
+                for (j, v) in h.iter_mut().enumerate() {
+                    let tau = frac - (j as f64 - (half - 1.0));
+                    let x = std::f64::consts::PI * 2.0 * fc * tau;
+                    let sinc = if x.abs() < 1e-12 { 1.0 } else { x.sin() / x };
+                    *v = sinc * (0.5 + 0.5 * (std::f64::consts::PI * tau / half).cos());
+                }
+                let g: f64 = h.iter().sum();
+                h.map(|v| v / g)
+            })
+            .collect();
+        Some(Channel { rot: C::expj(-2.0 * std::f64::consts::PI * off / rate), nco: C::new(1.0, 0.0), n: 0, dec, acc: C::default(), k: 0, taps, hist: vec![], ratio: r / out, t: half - 1.0 })
     }
 
     pub fn run(&mut self, iq: &[f32], out: &mut Vec<C>) {
@@ -379,30 +398,26 @@ impl Channel {
             if self.n & 1023 == 0 {
                 self.nco = self.nco.scale(1.0 / self.nco.norm().sqrt());
             }
-            self.acc = self.acc + z;
+            self.acc += z;
             self.k += 1;
-            if self.k < self.dec {
-                continue;
+            if self.k == self.dec {
+                self.hist.push(self.acc.scale(1.0 / self.k as f64));
+                (self.acc, self.k) = (C::default(), 0);
             }
-            let z = self.acc.scale(1.0 / self.k as f64);
-            (self.acc, self.k) = (C::default(), 0);
-            let l = self.taps.len();
-            self.hist[self.at] = z;
-            self.at = (self.at + 1) % l;
-            let mut y = C::default();
-            for (k, t) in self.taps.iter().enumerate() {
-                y += self.hist[(self.at + k) % l].scale(*t as f64);
-            }
-            self.y = [self.y[1], self.y[2], self.y[3], y];
-            // outputs between y[1] and y[2], at fraction t
-            while self.t < 1.0 {
-                let t = self.t;
-                let [a, b, c, d] = self.y;
-                let w = [(-t + 2.0 * t * t - t * t * t) / 2.0, (2.0 - 5.0 * t * t + 3.0 * t * t * t) / 2.0, (t + 4.0 * t * t - 3.0 * t * t * t) / 2.0, (-t * t + t * t * t) / 2.0];
-                out.push(a.scale(w[0]) + b.scale(w[1]) + c.scale(w[2]) + d.scale(w[3]));
-                self.t += self.ratio;
-            }
-            self.t -= 1.0;
         }
+        let back = TAPS / 2 - 1;
+        while (self.t as usize) + TAPS / 2 < self.hist.len() {
+            let i0 = self.t as usize;
+            let h = &self.taps[((self.t - i0 as f64) * PHASES as f64).round() as usize];
+            let mut y = C::default();
+            for (j, w) in h.iter().enumerate() {
+                y += self.hist[i0 - back + j].scale(*w);
+            }
+            out.push(y);
+            self.t += self.ratio;
+        }
+        let drop = (self.t as usize).saturating_sub(back);
+        self.hist.drain(..drop.min(self.hist.len()));
+        self.t -= drop as f64;
     }
 }

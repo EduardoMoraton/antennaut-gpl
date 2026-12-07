@@ -431,8 +431,10 @@ impl Node for ChirpChat {
             let lora = (self.coding == Coding::Lora).then(|| Lora { hdr_bits: self.bits(), bits: self.bits(), header: self.header, cr: self.cr, len: self.len, crc: self.crc });
             let mut css = Css::new(self.sf, self.coding == Coding::Lora, self.preamble, Plain { de: self.de, lora });
             css.inv = Some(self.invert);
+            // up to 4 samples per chip: windows on a quarter-chip grid
+            css.os = ((meta.rate / self.bw) as usize).clamp(1, 4);
             css.eom = (self.coding != Coding::Lora).then_some(6.0);
-            self.rx = Channel::new(meta.rate, self.offset, self.bw, self.bw).map(|c| (c, css));
+            self.rx = Channel::new(meta.rate, self.offset, self.bw * css.os as f64, self.bw).map(|c| (c, css));
         }
         let Some((ch, css)) = self.rx.as_mut() else {
             return;

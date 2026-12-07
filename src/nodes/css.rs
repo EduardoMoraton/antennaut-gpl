@@ -48,6 +48,9 @@ pub struct Css<F: Framing> {
     pub inv: Option<bool>,
     pub max_syms: usize,
     pub eom: Option<f32>,
+    /// samples per chip of the input (set before the first push): windows then start on a 1/os-chip grid, which keeps
+    /// a fractional timing error from splitting a symbol's peak at its wrap
+    pub os: usize,
     x: Vec<C>,
     base: i64,
     pos: i64,
@@ -77,6 +80,7 @@ impl<F: Framing> Css<F> {
             inv: Some(false),
             max_syms: 255,
             eom: Some(6.0),
+            os: 1,
             x: vec![],
             base: 0,
             pos: 0,
@@ -91,44 +95,52 @@ impl<F: Framing> Css<F> {
         self.n
     }
 
-    /// Power spectrum of the chirp at `at` (absolute sample), conjugated if `inv`, shifted by `f` bins, de-chirped:
-    /// `down` de-chirps a down-chirp.
-    fn spectrum(&mut self, at: i64, f: f64, inv: bool, down: bool) -> Vec<f32> {
+    /// Spectrum of the chirp at `at` (absolute sample), conjugated if `inv`, shifted by `f` bins, de-chirped: `down`
+    /// de-chirps a down-chirp.
+    fn spectrum(&mut self, at: i64, f: f64, inv: bool, down: bool) -> Vec<C> {
         let i0 = (at - self.base) as usize;
+        let os = self.os;
         let rot = C::expj(-2.0 * std::f64::consts::PI * f / self.n as f64);
         let mut r = C::new(1.0, 0.0);
         for t in 0..self.n {
-            let z = self.x[i0 + t];
+            let z = self.x[i0 + t * os];
             let z = if inv { z.conj() } else { z };
             let c = if down { self.up[t] } else { self.up[t].conj() };
             self.buf[t] = z * r * c;
             r = r * rot;
         }
-        let mut b = std::mem::take(&mut self.buf);
+        let mut b = self.buf.clone();
         fft(&mut b);
-        let p = b.iter().map(|z| z.norm() as f32).collect();
-        self.buf = b;
-        p
+        b
     }
 
-    /// The peak: (bin with a parabolic fraction, its power, the mean power).
-    fn peak(&self, p: &[f32]) -> (f64, f32, f32) {
+    /// Bin `k` plus the tone's fraction of a bin (Jacobsen's estimator on the complex bins, unbiased for a
+    /// rectangular window: the fraction is what the offset and timing estimates hang on).
+    fn fine(&self, x: &[C], k: usize) -> f64 {
         let n = self.n;
-        let (k, &pk) = p.iter().enumerate().fold((0, &0.0), |a, b| if b.1 > a.1 { b } else { a });
-        let mean = p.iter().sum::<f32>() / n as f32;
-        let (a, b, c) = (p[(k + n - 1) % n].sqrt(), pk.sqrt(), p[(k + 1) % n].sqrt());
-        let d = a - 2.0 * b + c;
-        let frac = if d.abs() > 1e-12 { (0.5 * (a - c) / d).clamp(-0.5, 0.5) } else { 0.0 };
-        (k as f64 + frac as f64, pk, mean)
+        let (a, b, c) = (x[(k + n - 1) % n], x[k], x[(k + 1) % n]);
+        let (num, den) = (a - c, b.scale(2.0) - a - c);
+        let frac = if den.norm() > 1e-20 { (num * den.conj()).re / den.norm() } else { 0.0 };
+        k as f64 + frac.clamp(-0.5, 0.5)
     }
 
-    fn have(&self, at: i64, len: usize) -> bool {
-        at >= self.base && (at - self.base) as usize + len <= self.x.len()
+    /// The peak: (bin with its fraction, its power, the mean power).
+    fn peak(&self, x: &[C]) -> (f64, f32, f32) {
+        let (k, pk) = x.iter().enumerate().fold((0, 0.0), |a, (i, z)| if z.norm() > a.1 { (i, z.norm()) } else { a });
+        let mean = x.iter().map(|z| z.norm()).sum::<f64>() / self.n as f64;
+        (self.fine(x, k), pk as f32, mean as f32)
+    }
+
+    /// `chips` chips from `at` are in
+    fn have(&self, at: i64, chips: usize) -> bool {
+        at >= self.base && (at - self.base) as usize + chips * self.os <= self.x.len()
     }
 
     pub fn push(&mut self, y: &[C]) {
         self.x.extend_from_slice(y);
-        let n = self.n as i64;
+        // n: a chirp in samples; nf: in chips (bins)
+        let os = self.os.max(1) as i64;
+        let n = self.n as i64 * os;
         let nf = self.n as f64;
         loop {
             match std::mem::replace(&mut self.st, State::Detect) {
@@ -170,18 +182,30 @@ impl<F: Framing> Css<F> {
                     let pd = self.spectrum(self.pos, 0.0, inv, true);
                     let ((_, eu, _), (d, ed, _)) = (self.peak(&pu), self.peak(&pd));
                     if ed > 2.0 * eu {
+                        // the share of this window the SFD fills; a partial window biases the down-chirp's peak, so the
+                        // bin comes from the next window (wholly inside the SFD) unless this one is nearly full
+                        let a = ed.sqrt() / (ed.sqrt() + eu.sqrt());
+                        let d = if a < 0.9 {
+                            if !self.have(self.pos + n, self.n) {
+                                self.st = State::Sfd { u, inv, count };
+                                break;
+                            }
+                            let pd = self.spectrum(self.pos + n, 0.0, inv, true);
+                            self.peak(&pd).0
+                        } else {
+                            d
+                        };
                         // u = f - τ, d = f + τ (bins); f within ±N/4
                         let mut f = wrap((u + d) / 2.0, nf);
                         if f.abs() > nf / 4.0 {
                             f -= f.signum() * nf / 2.0;
                         }
                         let tau = (d - f).rem_euclid(nf);
-                        let a = ed.sqrt() / (ed.sqrt() + eu.sqrt());
-                        let s_est = self.pos as f64 + nf * (1.0 - a as f64);
-                        let m = ((s_est - self.pos as f64 - tau) / nf).round();
-                        let ti = tau.floor();
+                        let s_est = self.pos as f64 + n as f64 * (1.0 - a as f64);
+                        let ti = (tau * os as f64).round();
+                        let m = ((s_est - self.pos as f64 - ti) / n as f64).round();
                         let s = self.pos + ti as i64 + m as i64 * n;
-                        let f = f - (tau - ti);
+                        let f = f - (tau - ti / os as f64);
                         let sync = if self.sync_word && self.have(s - 2 * n, 2 * self.n) {
                             let p1 = self.spectrum(s - 2 * n, f, inv, false);
                             let p2 = self.spectrum(s - n, f, inv, false);
@@ -206,7 +230,8 @@ impl<F: Framing> Css<F> {
                         self.st = State::Payload { at, f, inv, sync, syms, pmax, snr };
                         break;
                     }
-                    let p = self.spectrum(at, f, inv, false);
+                    let x = self.spectrum(at, f, inv, false);
+                    let p: Vec<f32> = x.iter().map(|z| z.norm() as f32).collect();
                     let (w, off) = self.framing.geom(syms.len());
                     let w = w.clamp(1, self.n);
                     let nb = self.n / w;
@@ -233,10 +258,7 @@ impl<F: Framing> Css<F> {
                                 (kb, pb) = (k, p[k]);
                             }
                         }
-                        let (a, b, cc) = (p[(kb + self.n - 1) % self.n].sqrt(), pb.sqrt(), p[(kb + 1) % self.n].sqrt());
-                        let dd = a - 2.0 * b + cc;
-                        let frac = if dd.abs() > 1e-12 { (0.5 * (a - cc) / dd).clamp(-0.5, 0.5) } else { 0.0 };
-                        let delta = wrap(kb as f64 + frac as f64 - c as f64, nf).clamp(-(w as f64).max(1.0) / 2.0, (w as f64).max(1.0) / 2.0);
+                        let delta = wrap(self.fine(&x, kb) - c as f64, nf).clamp(-(w as f64).max(1.0) / 2.0, (w as f64).max(1.0) / 2.0);
                         f += 0.2 * delta;
                         syms.push(v as u16);
                     }
@@ -270,44 +292,54 @@ impl<F: Framing> Css<F> {
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn chirp_iq(sf: u32, bw: f64, rate: f64, pre: usize, sync: Option<u8>, sfd_quarters: usize, syms: &[u16], cfo: f64, drift: f64, lead: f64, noise: f32, inv: bool) -> Vec<f32> {
+    use std::f64::consts::PI;
     let n = 1usize << sf;
+    let nf = n as f64;
     let sps = rate / bw;
-    // instantaneous frequency (in units of bw) of each chip, then integrated at the output rate
-    // per chip: (position in the ramp, direction); frequency at chip position p is dir·((p mod n)/n − ½) bandwidths
-    let mut chips: Vec<(f64, f64)> = vec![];
-    let chirp = |k: usize, dir: f64, len: usize, chips: &mut Vec<(f64, f64)>| {
-        for t in 0..len {
-            chips.push(((t + k) as f64, dir));
-        }
+    // segments (start chip, length, ramp start k, direction); a ramp's phase in cycles is G((x + k) mod n) − G(k), exact
+    // across its wrap, so sample instants need not fall on chip boundaries
+    let g = |y: f64| y * y / (2.0 * nf) - y / 2.0;
+    let mut segs: Vec<(f64, f64, f64, f64)> = vec![];
+    let mut at = 0.0;
+    let mut chirp = |k: usize, dir: f64, len: usize| {
+        segs.push((at, len as f64, k as f64, dir));
+        at += len as f64;
     };
     for _ in 0..pre {
-        chirp(0, 1.0, n, &mut chips);
+        chirp(0, 1.0, n);
     }
     if let Some(s) = sync {
-        chirp((s >> 4) as usize * 8, 1.0, n, &mut chips);
-        chirp((s & 15) as usize * 8, 1.0, n, &mut chips);
+        chirp((s >> 4) as usize * 8, 1.0, n);
+        chirp((s & 15) as usize * 8, 1.0, n);
     }
-    chirp(0, -1.0, sfd_quarters * n / 4, &mut chips);
+    chirp(0, -1.0, sfd_quarters * n / 4);
     for &s in syms {
-        chirp(s as usize, 1.0, n, &mut chips);
+        chirp(s as usize, 1.0, n);
     }
+    let end = at;
     let lead_n = (lead * rate) as usize;
-    let total = lead_n + (chips.len() as f64 * sps) as usize + (4.0 * n as f64 * sps) as usize;
-    let (mut ph, mut out, mut rng) = (0.0f64, Vec::with_capacity(2 * total), crate::dsp::Rng(99));
+    let total = lead_n + (end * sps) as usize + (4.0 * nf * sps) as usize;
+    let (mut out, mut rng) = (Vec::with_capacity(2 * total), crate::dsp::Rng(99));
+    let (mut si, mut base) = (0usize, 0.0f64);
+    // inverted IQ flips the ramps, not the carrier offset
+    let sign = if inv { -1.0 } else { 1.0 };
     for i in 0..total {
         let t = i as f64 / rate;
-        // the frequency at the middle of the sample integrates the linear ramp exactly
-        let c = (i as f64 - lead_n as f64 + 0.5) / sps;
-        let on = c >= 0.0 && (c as usize) < chips.len();
-        let fr = if on {
-            let (p, dir) = chips[c as usize];
-            // inverted IQ flips the ramps, not the carrier offset
-            dir * ((p + c.fract()).rem_euclid(n as f64) / n as f64 - 0.5) * bw * if inv { -1.0 } else { 1.0 }
+        let c = (i as f64 - lead_n as f64) / sps;
+        let on = c >= 0.0 && c < end;
+        let (re, im) = if on {
+            while c >= segs[si].0 + segs[si].1 {
+                let (_, len, k, dir) = segs[si];
+                base += dir * (g((len + k) % nf) - g(k));
+                si += 1;
+            }
+            let (s0, _, k, dir) = segs[si];
+            let cyc = base + dir * (g((c - s0 + k) % nf) - g(k));
+            let ph = 2.0 * PI * (sign * cyc + cfo * t + drift * t * t / 2.0);
+            (ph.cos() as f32, ph.sin() as f32)
         } else {
-            0.0
+            (0.0, 0.0)
         };
-        ph += 2.0 * std::f64::consts::PI * (fr + cfo + drift * t) / rate;
-        let (re, im) = if on { (ph.cos() as f32, ph.sin() as f32) } else { (0.0, 0.0) };
         out.push(re + noise * rng.gauss());
         out.push(im + noise * rng.gauss());
     }
