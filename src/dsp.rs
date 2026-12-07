@@ -161,6 +161,7 @@ impl Framer {
             self.pending = Some((best as f64, bc.signum(), bdc));
         }
         // drop what no frame can still need
+        // a pending frame may start past scan: keep from the earlier of the two
         let keep = self.pending.map_or(self.scan, |p| (p.0 as usize).min(self.scan)).saturating_sub(4);
         if keep > 1 << 15 {
             self.x.drain(..keep);
@@ -176,6 +177,91 @@ impl Framer {
 /// Manchester soft bits from soft symbol pairs: rs1729's symlen 2, "01" → 1 (the second half minus the first).
 pub fn manchester(s: &[f32]) -> Vec<f32> {
     s.chunks_exact(2).map(|p| p[1] - p[0]).collect()
+}
+
+/// A complex number, for the decoders that work on spectra.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct C {
+    pub re: f64,
+    pub im: f64,
+}
+
+impl C {
+    pub const fn new(re: f64, im: f64) -> Self {
+        C { re, im }
+    }
+    pub fn expj(ph: f64) -> Self {
+        C::new(ph.cos(), ph.sin())
+    }
+    pub fn conj(self) -> Self {
+        C::new(self.re, -self.im)
+    }
+    /// |z|²
+    pub fn norm(self) -> f64 {
+        self.re * self.re + self.im * self.im
+    }
+    pub fn abs(self) -> f64 {
+        self.norm().sqrt()
+    }
+    pub fn arg(self) -> f64 {
+        self.im.atan2(self.re)
+    }
+    pub fn scale(self, k: f64) -> Self {
+        C::new(self.re * k, self.im * k)
+    }
+}
+
+impl std::ops::Add for C {
+    type Output = C;
+    fn add(self, b: C) -> C {
+        C::new(self.re + b.re, self.im + b.im)
+    }
+}
+impl std::ops::Sub for C {
+    type Output = C;
+    fn sub(self, b: C) -> C {
+        C::new(self.re - b.re, self.im - b.im)
+    }
+}
+impl std::ops::Mul for C {
+    type Output = C;
+    fn mul(self, b: C) -> C {
+        C::new(self.re * b.re - self.im * b.im, self.re * b.im + self.im * b.re)
+    }
+}
+impl std::ops::AddAssign for C {
+    fn add_assign(&mut self, b: C) {
+        *self = *self + b;
+    }
+}
+
+/// In-place forward DFT, X[k] = Σ x[n]·e^(−j2πkn/N); N must be a power of two.
+pub fn fft(x: &mut [C]) {
+    let n = x.len();
+    let mut j = 0;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j |= bit;
+        if i < j {
+            x.swap(i, j);
+        }
+    }
+    let mut len = 2;
+    while len <= n {
+        let tw: Vec<C> = (0..len / 2).map(|k| C::expj(-2.0 * std::f64::consts::PI * k as f64 / len as f64)).collect();
+        for s in (0..n).step_by(len) {
+            for (k, w) in tw.iter().enumerate() {
+                let (a, b) = (x[s + k], x[s + k + len / 2] * *w);
+                x[s + k] = a + b;
+                x[s + k + len / 2] = a - b;
+            }
+        }
+        len <<= 1;
+    }
 }
 
 /// Test transmitter: chips ('0'/'1' as 0/1) → 2-FSK IQ at `rate`, deviation `dev` Hz, carrier `off` Hz from the centre,
@@ -221,6 +307,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fft_finds_a_tone_in_its_bin() {
+        let mut x: Vec<C> = (0..64).map(|n| C::expj(2.0 * std::f64::consts::PI * 5.0 * n as f64 / 64.0)).collect();
+        fft(&mut x);
+        assert!((x[5].re - 64.0).abs() < 1e-9 && x.iter().enumerate().all(|(k, v)| k == 5 || v.abs() < 1e-9));
+    }
+
+    #[test]
     fn frames_come_back_from_noisy_inverted_fsk() {
         let hdr = "10011010100110010101101001010101";
         let body: String = (0..200).map(|i| if (i * 7 + i / 3) % 5 < 2 { '1' } else { '0' }).collect();
@@ -250,93 +343,6 @@ mod tests {
     }
 }
 
-/// A complex sample.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct C {
-    pub re: f32,
-    pub im: f32,
-}
-
-impl C {
-    pub const fn new(re: f32, im: f32) -> Self {
-        C { re, im }
-    }
-    /// e^{j·ph}
-    pub fn cis(ph: f64) -> Self {
-        C { re: ph.cos() as f32, im: ph.sin() as f32 }
-    }
-    pub fn conj(self) -> Self {
-        C { re: self.re, im: -self.im }
-    }
-    pub fn norm(self) -> f32 {
-        self.re * self.re + self.im * self.im
-    }
-    pub fn scale(self, k: f32) -> Self {
-        C { re: self.re * k, im: self.im * k }
-    }
-}
-
-impl std::ops::Add for C {
-    type Output = C;
-    fn add(self, o: C) -> C {
-        C { re: self.re + o.re, im: self.im + o.im }
-    }
-}
-
-impl std::ops::Sub for C {
-    type Output = C;
-    fn sub(self, o: C) -> C {
-        C { re: self.re - o.re, im: self.im - o.im }
-    }
-}
-
-impl std::ops::Mul for C {
-    type Output = C;
-    fn mul(self, o: C) -> C {
-        C { re: self.re * o.re - self.im * o.im, im: self.re * o.im + self.im * o.re }
-    }
-}
-
-/// In-place radix-2 FFT of a power-of-two size (forward, no scaling).
-pub struct Fft {
-    n: usize,
-    tw: Vec<C>,
-    rev: Vec<usize>,
-}
-
-impl Fft {
-    pub fn new(n: usize) -> Self {
-        assert!(n.is_power_of_two() && n >= 2, "FFT size");
-        let bits = n.trailing_zeros();
-        let rev = (0..n).map(|i| i.reverse_bits() >> (usize::BITS - bits)).collect();
-        let tw = (0..n / 2).map(|k| C::cis(-2.0 * std::f64::consts::PI * k as f64 / n as f64)).collect();
-        Fft { n, tw, rev }
-    }
-
-    pub fn run(&self, x: &mut [C]) {
-        let n = self.n;
-        for i in 0..n {
-            let j = self.rev[i];
-            if i < j {
-                x.swap(i, j);
-            }
-        }
-        let mut len = 2;
-        while len <= n {
-            let step = n / len;
-            for s in (0..n).step_by(len) {
-                for k in 0..len / 2 {
-                    let w = self.tw[k * step];
-                    let (a, b) = (x[s + k], x[s + k + len / 2] * w);
-                    x[s + k] = a + b;
-                    x[s + k + len / 2] = a - b;
-                }
-            }
-            len <<= 1;
-        }
-    }
-}
-
 /// IQ at any rate → complex baseband at exactly `out` samples/s around `off` Hz: a mixer, a boxcar decimator to 2–4×
 /// `out`, a 31-tap low-pass at `bw`/2 and cubic (Catmull-Rom) interpolation. None when the input rate is below `out`.
 pub struct Channel {
@@ -362,12 +368,12 @@ impl Channel {
         let dec = ((rate / (2.0 * out)).floor() as usize).max(1);
         let r = rate / dec as f64;
         let taps = lowpass((bw / 2.0 / r).min(0.45), 31);
-        Some(Channel { rot: C::cis(-2.0 * std::f64::consts::PI * off / rate), nco: C::new(1.0, 0.0), n: 0, dec, acc: C::default(), k: 0, hist: vec![C::default(); taps.len()], taps, at: 0, ratio: r / out, t: 0.0, y: [C::default(); 4] })
+        Some(Channel { rot: C::expj(-2.0 * std::f64::consts::PI * off / rate), nco: C::new(1.0, 0.0), n: 0, dec, acc: C::default(), k: 0, hist: vec![C::default(); taps.len()], taps, at: 0, ratio: r / out, t: 0.0, y: [C::default(); 4] })
     }
 
     pub fn run(&mut self, iq: &[f32], out: &mut Vec<C>) {
         for p in iq.chunks_exact(2) {
-            let z = C::new(p[0], p[1]) * self.nco;
+            let z = C::new(p[0] as f64, p[1] as f64) * self.nco;
             self.nco = self.nco * self.rot;
             self.n += 1;
             if self.n & 1023 == 0 {
@@ -378,19 +384,19 @@ impl Channel {
             if self.k < self.dec {
                 continue;
             }
-            let z = self.acc.scale(1.0 / self.k as f32);
+            let z = self.acc.scale(1.0 / self.k as f64);
             (self.acc, self.k) = (C::default(), 0);
             let l = self.taps.len();
             self.hist[self.at] = z;
             self.at = (self.at + 1) % l;
             let mut y = C::default();
             for (k, t) in self.taps.iter().enumerate() {
-                y = y + self.hist[(self.at + k) % l].scale(*t);
+                y += self.hist[(self.at + k) % l].scale(*t as f64);
             }
             self.y = [self.y[1], self.y[2], self.y[3], y];
             // outputs between y[1] and y[2], at fraction t
             while self.t < 1.0 {
-                let t = self.t as f32;
+                let t = self.t;
                 let [a, b, c, d] = self.y;
                 let w = [(-t + 2.0 * t * t - t * t * t) / 2.0, (2.0 - 5.0 * t * t + 3.0 * t * t * t) / 2.0, (t + 4.0 * t * t - 3.0 * t * t * t) / 2.0, (-t * t + t * t * t) / 2.0];
                 out.push(a.scale(w[0]) + b.scale(w[1]) + c.scale(w[2]) + d.scale(w[3]));

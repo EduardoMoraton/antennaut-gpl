@@ -9,7 +9,7 @@
 //! squelch, 6 by default). Changed here: the carrier offset and the timing are solved from the preamble and SFD bins
 //! together (SDRangel takes the preamble bin as all timing) and the offset is tracked through the payload, so long
 //! messages survive drift.
-use crate::dsp::{Fft, C};
+use crate::dsp::{fft, C};
 
 /// What the payload's coding tells the receiver: how many bins make one symbol value (and from which bin offset) at
 /// symbol `i`, and how many symbols the message has once the first ones are known.
@@ -40,7 +40,6 @@ enum State {
 pub struct Css<F: Framing> {
     pub framing: F,
     n: usize,
-    fft: Fft,
     up: Vec<C>,
     sfd_quarters: usize,
     sync_word: bool,
@@ -67,11 +66,10 @@ impl<F: Framing> Css<F> {
     /// `sf`: spread factor; `lora`: LoRa's sync word chirps and 2.25-chirp SFD; `preamble`: chirps in the preamble.
     pub fn new(sf: u32, lora: bool, preamble: usize, framing: F) -> Self {
         let n = 1usize << sf.clamp(5, 12);
-        let up = (0..n).map(|t| C::cis(2.0 * std::f64::consts::PI * ((t * t) as f64 / (2.0 * n as f64) - t as f64 / 2.0))).collect();
+        let up = (0..n).map(|t| C::expj(2.0 * std::f64::consts::PI * ((t * t) as f64 / (2.0 * n as f64) - t as f64 / 2.0))).collect();
         Css {
             framing,
             n,
-            fft: Fft::new(n),
             up,
             sfd_quarters: if lora { 9 } else { 8 },
             sync_word: lora,
@@ -97,7 +95,7 @@ impl<F: Framing> Css<F> {
     /// `down` de-chirps a down-chirp.
     fn spectrum(&mut self, at: i64, f: f64, inv: bool, down: bool) -> Vec<f32> {
         let i0 = (at - self.base) as usize;
-        let rot = C::cis(-2.0 * std::f64::consts::PI * f / self.n as f64);
+        let rot = C::expj(-2.0 * std::f64::consts::PI * f / self.n as f64);
         let mut r = C::new(1.0, 0.0);
         for t in 0..self.n {
             let z = self.x[i0 + t];
@@ -107,8 +105,8 @@ impl<F: Framing> Css<F> {
             r = r * rot;
         }
         let mut b = std::mem::take(&mut self.buf);
-        self.fft.run(&mut b);
-        let p = b.iter().map(|z| z.norm()).collect();
+        fft(&mut b);
+        let p = b.iter().map(|z| z.norm() as f32).collect();
         self.buf = b;
         p
     }
