@@ -234,6 +234,17 @@ impl std::ops::AddAssign for C {
         *self = *self + b;
     }
 }
+impl std::ops::MulAssign for C {
+    fn mul_assign(&mut self, b: C) {
+        *self = *self * b;
+    }
+}
+impl std::ops::Mul<f64> for C {
+    type Output = C;
+    fn mul(self, k: f64) -> C {
+        self.scale(k)
+    }
+}
 
 /// In-place forward DFT, X[k] = Σ x[n]·e^(−j2πkn/N); N must be a power of two.
 pub fn fft(x: &mut [C]) {

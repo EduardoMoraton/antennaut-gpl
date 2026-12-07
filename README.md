@@ -7,7 +7,7 @@ program. This repository is licensed under the **GNU General Public License v3.0
 
 Antennaut itself is a separate, closed program until its 1.0 release. It never links this code: it loads `pack.wasm`
 (built from this repository) in its own Web Worker and exchanges messages with it, samples in and decoded records out
-(`web/worker.js` documents the messages). Each decoder here is also described by an Antennaut node manifest
+(`web/worker.js` documents the messages); a decoder with an audio output also sends its audio (`pcm`). Each decoder here is also described by an Antennaut node manifest
 (`impl: "host"`), so it shows up in Antennaut's node editor and apps.
 
 ## Build
@@ -46,6 +46,10 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.throb (`src/nodes/throb.rs`) | [fldigi](https://github.com/w1hkj/fldigi) `src/throb/throb.cxx`, `src/include/throb.h` (Dave Freese W1HKJ, Joe Veldhuis KD8ATU; from gMFSK by Tomi Manninen OH2BNS) | GPL-3.0-or-later |
 | dec.mt63 (`src/nodes/mt63.rs`) | [fldigi](https://github.com/w1hkj/fldigi) `src/mt63/mt63base.cxx`, `src/mt63/dsp.cxx`, `src/include/dsp.h`, `src/mt63/symbol.dat`, `src/mt63/mt63intl.dat`, `src/mt63/mt63.cxx` (Pawel Jalocha SP9VRC, Dave Freese W1HKJ) | GPL-3.0-or-later |
 | dec.horus (`src/nodes/horus.rs`) | [horusdemodlib](https://github.com/projecthorus/horusdemodlib) `src/horus_l2.c`, `src/horus_api.c` (David Rowe), `src/golay23.c` (Tomas Härdin, David Rowe), `src/fsk.c` from codec2 (Brady O'Brien, David Rowe), packet formats of `horusdemodlib/decoder.py`, `delegates.py` (Mark Jessop VK5QI) | LGPL-2.1, used under GPL-3.0-or-later |
+| dec.capplus, dec.connectplus, dec.capmax, dec.hytera_xpt (`src/nodes/dmrtrunk.rs`), DMR receive chain (`src/nodes/dmr.rs`) | [DSheirer/sdrtrunk](https://github.com/DSheirer/sdrtrunk) `module/decode/dmr/*` (sync, CACH, slot type, BPTC, short LC, CSBK/LC/header factories, the standard, Motorola and Hytera CSBKs and LCs named in each module), `edac/Golay24.java`, `Hamming13/15/17.java`, `CRCDMR.java`, `RS_12_9_DMR.java` (after [dmrshark](https://github.com/nonoo/dmrshark), GPL-3.0) (Dennis Sheirer) | GPL-3.0-or-later |
+| dec.x2tdma (`src/nodes/x2tdma.rs`) | DSD, as kept in [DSD-FME](https://github.com/lwvmobile/dsd-fme): `src/x2tdma_data.c`, `src/x2tdma_voice.c`, the X2-TDMA syncs of `include/dsd.h` (DSD Author) | ISC |
+| dec.freedv (`src/nodes/freedv.rs`), Codec 2 modems and speech decoder (`src/nodes/codec2/`) | [codec2](https://github.com/drowe67/codec2) `src/ofdm.c`, `src/ofdm_mode.c`, `src/filter.c`, `src/filter_coef.h`, `src/mpdecode_core.c`, `src/interldpc.c`, `src/gp_interleaver.c`, `src/ldpc_codes.c` and its codes `src/HRA_112_112.c`, `src/HRA_56_56.c`, `src/H_128_256_5.c`, `src/H_256_512_4.c`, `src/H_1024_2048_4f.c`, `src/H_4096_8192_3d.c`, `src/fdmdv.c`, `src/fdmdv_internal.h`, `src/rn.h`, `src/pilot_coeff.h`, `src/rxdec_coeff.h`, `src/hanning.h`, `src/freedv_api.c`, `src/freedv_700.c`, `src/freedv_1600.c`, `src/codec2.c`, `src/newamp1.c`, `src/sine.c`, `src/phase.c`, `src/postfilter.c`, `src/quantise.c`, `src/interp.c`, `src/lsp.c`, `src/pack.c`, `src/codebook/*.txt` (David Rowe, Steve Sampson, Bill Cowley VK5DSP, Jim Ahlstrom; LDPC decoder after Matthew C. Valenti and Rohit Iyer Seshadri's CML); golay23 is dec.horus's | LGPL-2.1, used under GPL-3.0-or-later |
+| dec.freedata (`src/nodes/freedata.rs`) | [FreeDATA](https://github.com/DJ2LS/FreeDATA) `freedata_server/modem_frametypes.py`, `data_frame_factory.py`, `helpers.py`, `arq_session_irs.py`, `arq_data_type_handler.py`, `message_p2p.py`, `codec2.py`, `demodulator.py` (DJ2LS, DB1UJ and contributors); its modes are the codec2 OFDM above. The DEFLATE/gzip reader is this pack's own | GPL-3.0 |
 | dec.chirpchat (`src/nodes/chirpchat.rs`), chirp receiver (`src/nodes/css.rs`) | [SDRangel](https://github.com/f4exb/sdrangel) `plugins/channelrx/demodchirpchat/chirpchatdemodsink.cpp`, `chirpchatdemoddecoder*.cpp` (ASCII, TTY, LoRa; the LoRa coding "inspired by" [LoRa-SDR](https://github.com/myriadrf/LoRa-SDR)), test encoder after `plugins/channeltx/modchirpchat/chirpchatmodencoderlora.cpp` (Edouard Griffiths, F4EXB) | GPL-3.0-or-later |
 | dec.sat.fox (`src/nodes/fox.rs`), Reed-Solomon (`src/nodes/rs.rs`, written from the code's definition) | [FoxTelem](https://github.com/ac2cz/FoxTelem) `src/decoder/Code8b10b.java`, `SlowSpeedBitStream.java`, `HighSpeedBitStream.java`, `src/telemetry/frames/SlowSpeedHeader.java`, `Header.java` (Chris E. Thompson G0KLA/AC2CZ, amsat.org); its `fec/RsCodeWord.java` (CC BY-NC-SA) not used | GPL-3.0-or-later |
 | dec.mobitex (`src/nodes/mobitex.rs`) | [gr-satellites](https://github.com/daniestevez/gr-satellites) `python/components/deframers/mobitex_deframer.py` (Daniel Estevez, Fabian P. Schmidt), `python/mobitex_to_datablocks.py`, `python/mobitex_fec.py` (Fabian P. Schmidt); GNU Radio's LFSR (`gr-digital/include/gnuradio/digital/lfsr.h`) and block interleaver (`gr-blocks/include/gnuradio/blocks/blockinterleaving.h`) | GPL-3.0-or-later |
@@ -68,5 +72,33 @@ are read as RC data even when they are downlink link statistics. Its real-LoRa c
 bin offset) and the SF5/SF6 modes are unverified against hardware. dec.ryfi has its own demodulator (Gardner timing,
 Costas loop) in place of SDR++'s Mueller-Müller chain and needs 1 MS/s or more centred on the signal; it gives packets
 only, not the symbol diagram. dec.chirpchat, dec.sat.fox, dec.mobitex, dec.elrs and dec.ryfi were tested only with
-synthetic signals from encoders written after the sources' framing (noise, carrier offset, drift). dec.angel61 is not
-ported: SDRangel's Angel61 modem needs a neural vocoder (Vocos) and Opus for its voice, too large for the pack.
+synthetic signals from encoders written after the sources' framing (noise, carrier offset, drift).
+
+dec.freedv decodes 700D, 700E and 1600 to 8 kHz speech with FreeDV's defaults (squelch off; out of sync, 1600 passes
+the input through at a quarter and the OFDM modes are silent); not ported: 2020 and 2020B (LPCNet), RADE, 700C, 800XA,
+2400A/B, the text channel (varicode), the clipper and the SNR squelch. dec.freedata hears DATAC0/1/3/4/13/14 frames
+as FreeDATA sends them (one frame per burst, with pre- and postamble); data modes also run a DATAC13 receiver for the
+ARQ session frames, so a transfer heard from its ARQ_SESSION_INFO to its last burst becomes a file (CRC32 checked):
+raw and gzip as their bytes, P2P messages (zlib) as a message plus a file per attachment, LZMA kept as an `.xz` file.
+Not ported: FreeDATA's own data_ofdm_* modes (two of its four ARQ speed levels), reassembly of NORM broadcasts (each
+frame comes out on its own), streaming (non-burst) data reception.
+
+## Partial decoders
+
+- **DMR trunking** (dec.capplus, dec.connectplus, dec.capmax, dec.hytera_xpt): metadata only, repeater outbound bursts
+  only (no inbound/MS or direct-mode syncs). Channels stay logical numbers (no LSN/LPCN → frequency table). Not
+  decoded: MBC continuation blocks (absolute channel frequencies), Cap+ site status continuation segments, talker
+  alias, GPS, PI headers, data blocks, voice. CSBKs SDRTrunk leaves undecoded come raw. Hard-decision FEC only (no
+  soft/turbo BPTC, no RS or CRC correction).
+- **dec.x2tdma**: data bursts give timeslot, colour code and burst type; voice superframes give the embedded link
+  control. DSD has no FEC for it, so a value is reported only when two in a row agree. DSD never decoded the link
+  control word: its fields here follow the P25 LCW it was meant for, and are unverified on air. Read inverted by
+  default, as DSD does.
+
+## Left out
+
+- **dec.tetrapol**: the only open receiver, tetrapol-kit (brmlab), ships the GPL-2.0 text with no "or later" and no
+  per-file notices, so its licence is unclear. Its air interface (PAS 0001-2) also carries a TETRAPOL Forum notice
+  forbidding use without written permission.
+- **dec.angel61**: SDRangel's Angel61 modem needs a neural vocoder (Vocos) and Opus for its voice, too large for the
+  pack.

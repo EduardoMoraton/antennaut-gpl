@@ -199,7 +199,7 @@ fn golay_table() -> &'static [u32] {
 }
 
 /// golay23_decode: the corrected codeword (message in bits 22..11).
-fn golay_decode(c: u32) -> u32 {
+pub fn golay_decode(c: u32) -> u32 {
     let c = c & 0x7F_FFFF;
     c ^ golay_table()[golay_syndrome(c) as usize]
 }
