@@ -151,7 +151,7 @@ impl Decode {
 }
 
 /// pctile: the `pct` percentile of `x`.
-fn pctile(x: &[f32], pct: usize) -> f32 {
+pub fn pctile(x: &[f32], pct: usize) -> f32 {
     let mut t = x.to_vec();
     t.sort_by(f32::total_cmp);
     t.get(((t.len() * pct + 50) / 100).clamp(1, t.len().max(1)) - 1).copied().unwrap_or(0.0)

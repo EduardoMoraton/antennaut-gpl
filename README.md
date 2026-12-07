@@ -49,6 +49,7 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.fst4 (`src/nodes/fst4.rs`), shared slot clock, FFT and LDPC (`src/nodes/wsjt.rs`), 77-bit messages (`src/nodes/pack77.rs`) | [WSJT-X](https://sourceforge.net/projects/wsjt/) ([mirror](https://github.com/WSJTX/wsjtx)) `lib/fst4_decode.f90`, `lib/fst4/*` (genfst4, get_fst4_bitmetrics, fst4_baseline, get_crc24, decode240_101/74, LDPC(240,101) and (240,74) tables), `lib/77bit/packjt77.f90`, `lib/platanh.f90` (Joe Taylor K1JT, Steve Franke K9AN and the WSJT Development Group) | GPL-3.0-or-later |
 | dec.msk144 (`src/nodes/msk144.rs`) | [WSJT-X](https://sourceforge.net/projects/wsjt/) `lib/mskrtd.f90`, `analytic.f90`, `msk144spd.f90`, `msk144sync.f90`, `msk144_freq_search.f90`, `msk144decodeframe.f90`, `genmsk_128_90.f90`, `encode_128_90.f90`, `bpdecode128_90.f90`, `crc13.cpp`, LDPC(128,90) tables, `msk40spd.f90`, `msk40sync.f90`, `msk40decodeframe.f90`, `encode_msk40.f90`, `hash.f90`; `nhash.c` (Bob Jenkins' lookup3, public domain) | GPL-3.0-or-later (`nhash.c`: public domain) |
 | dec.js8 (`src/nodes/js8.rs`) | [JS8Call](https://github.com/js8call/js8call) `JS8.cpp`, `JS8.hpp`, `JS8Submode.cpp`, `commons.h`, `lib/js8/genjs8.f90`, `lib/ft8/ldpc_174_87_params.f90`, `lib/ft8/bpdecode174.f90`, `lib/ft8/chkcrc12a.f90`, `crc12.cpp`, `varicode.cpp`, `decodedtext.cpp` (Jordan Sherer KN4CRD, Allan Bazinet W6BAZ; built on WSJT-X) | GPL-3.0-or-later |
+| dec.q65 (`src/nodes/q65.rs`) | [WSJT-X](https://sourceforge.net/projects/wsjt/) `lib/qra/q65/q65.c`, `qracodes.c`, `npfwht.c`, `pdmath.c`, `qra15_65_64_irr_e23.c`, `fadenlorentz.c`, `q65_subs.c`, `q65.f90`, `q65_loops.f90`, `genq65.f90`, `q65_encoding_modules.f90`, `lib/q65_decode.f90`, `spec64.f90`, `twkfreq.f90`, `smo121.f90` (Nico Palermo IV3NWV; Joe Taylor K1JT and the WSJT Development Group) | GPL-3.0-or-later |
 
 Partial: dec.rsid searches upper-sideband audio only, centre to one FFT bin (5.4 Hz). dec.throb finds its carrier itself
 (300–3000 Hz); no reverse sideband. dec.mt63 expects the signal centred on 1500 Hz (it follows ±8 carriers); squelch
@@ -67,4 +68,7 @@ stay numbers (horusdemodlib fetches their callsigns from the network).
   Text JS8Call packs with its JSC dictionary (262 144 words; most free text at Normal speed, all of it at the other
   speeds) shows as `…`: the dictionary would add about 1.5 MB to the pack. Each frame is a record (`first`/`last`
   mark a message's frames); they are not joined. Searches 100–3000 Hz.
+- **dec.q65**: WSJT-X's "Fast" depth on every sync candidate (no ½-bin and ¹⁄₁₆-symbol retries), tones 200–2700 Hz;
+  no decode at a QSO frequency first, no a-priori or list decoding (they need "my call"), no averaging over periods,
+  no drift search. 15D, 15E and 30E are wider than that band and decode nothing.
 - The slotted modes need the clock right to about 1 s: the worker tells each block's arrival time (`clock`).
