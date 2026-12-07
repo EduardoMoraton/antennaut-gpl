@@ -7,7 +7,7 @@ program. This repository is licensed under the **GNU General Public License v3.0
 
 Antennaut itself is a separate, closed program until its 1.0 release. It never links this code: it loads `pack.wasm`
 (built from this repository) in its own Web Worker and exchanges messages with it, samples in and decoded records out
-(`web/worker.js` documents the messages). Each decoder here is also described by an Antennaut node manifest
+(`web/worker.js` documents the messages); a decoder with an audio output also sends its audio (`pcm`). Each decoder here is also described by an Antennaut node manifest
 (`impl: "host"`), so it shows up in Antennaut's node editor and apps.
 
 ## Build
@@ -48,11 +48,22 @@ Sources must be GPL-3.0-compatible (GPL-2.0-only code can't join this binary).
 | dec.horus (`src/nodes/horus.rs`) | [horusdemodlib](https://github.com/projecthorus/horusdemodlib) `src/horus_l2.c`, `src/horus_api.c` (David Rowe), `src/golay23.c` (Tomas Härdin, David Rowe), `src/fsk.c` from codec2 (Brady O'Brien, David Rowe), packet formats of `horusdemodlib/decoder.py`, `delegates.py` (Mark Jessop VK5QI) | LGPL-2.1, used under GPL-3.0-or-later |
 | dec.capplus, dec.connectplus, dec.capmax, dec.hytera_xpt (`src/nodes/dmrtrunk.rs`), DMR receive chain (`src/nodes/dmr.rs`) | [DSheirer/sdrtrunk](https://github.com/DSheirer/sdrtrunk) `module/decode/dmr/*` (sync, CACH, slot type, BPTC, short LC, CSBK/LC/header factories, the standard, Motorola and Hytera CSBKs and LCs named in each module), `edac/Golay24.java`, `Hamming13/15/17.java`, `CRCDMR.java`, `RS_12_9_DMR.java` (after [dmrshark](https://github.com/nonoo/dmrshark), GPL-3.0) (Dennis Sheirer) | GPL-3.0-or-later |
 | dec.x2tdma (`src/nodes/x2tdma.rs`) | DSD, as kept in [DSD-FME](https://github.com/lwvmobile/dsd-fme): `src/x2tdma_data.c`, `src/x2tdma_voice.c`, the X2-TDMA syncs of `include/dsd.h` (DSD Author) | ISC |
+| dec.freedv (`src/nodes/freedv.rs`), Codec 2 modems and speech decoder (`src/nodes/codec2/`) | [codec2](https://github.com/drowe67/codec2) `src/ofdm.c`, `src/ofdm_mode.c`, `src/filter.c`, `src/filter_coef.h`, `src/mpdecode_core.c`, `src/interldpc.c`, `src/gp_interleaver.c`, `src/ldpc_codes.c` and its codes `src/HRA_112_112.c`, `src/HRA_56_56.c`, `src/H_128_256_5.c`, `src/H_256_512_4.c`, `src/H_1024_2048_4f.c`, `src/H_4096_8192_3d.c`, `src/fdmdv.c`, `src/fdmdv_internal.h`, `src/rn.h`, `src/pilot_coeff.h`, `src/rxdec_coeff.h`, `src/hanning.h`, `src/freedv_api.c`, `src/freedv_700.c`, `src/freedv_1600.c`, `src/codec2.c`, `src/newamp1.c`, `src/sine.c`, `src/phase.c`, `src/postfilter.c`, `src/quantise.c`, `src/interp.c`, `src/lsp.c`, `src/pack.c`, `src/codebook/*.txt` (David Rowe, Steve Sampson, Bill Cowley VK5DSP, Jim Ahlstrom; LDPC decoder after Matthew C. Valenti and Rohit Iyer Seshadri's CML); golay23 is dec.horus's | LGPL-2.1, used under GPL-3.0-or-later |
+| dec.freedata (`src/nodes/freedata.rs`) | [FreeDATA](https://github.com/DJ2LS/FreeDATA) `freedata_server/modem_frametypes.py`, `data_frame_factory.py`, `helpers.py`, `arq_session_irs.py`, `arq_data_type_handler.py`, `message_p2p.py`, `codec2.py`, `demodulator.py` (DJ2LS, DB1UJ and contributors); its modes are the codec2 OFDM above. The DEFLATE/gzip reader is this pack's own | GPL-3.0 |
 
 Partial: dec.rsid searches upper-sideband audio only, centre to one FFT bin (5.4 Hz). dec.throb finds its carrier itself
 (300–3000 Hz); no reverse sideband. dec.mt63 expects the signal centred on 1500 Hz (it follows ±8 carriers); squelch
 fixed. dec.horus decodes v1 and v2 binary packets; Horus v3 (ASN.1) and the RTTY modes are not ported, and payload IDs
 stay numbers (horusdemodlib fetches their callsigns from the network).
+
+dec.freedv decodes 700D, 700E and 1600 to 8 kHz speech with FreeDV's defaults (squelch off; out of sync, 1600 passes
+the input through at a quarter and the OFDM modes are silent); not ported: 2020 and 2020B (LPCNet), RADE, 700C, 800XA,
+2400A/B, the text channel (varicode), the clipper and the SNR squelch. dec.freedata hears DATAC0/1/3/4/13/14 frames
+as FreeDATA sends them (one frame per burst, with pre- and postamble); data modes also run a DATAC13 receiver for the
+ARQ session frames, so a transfer heard from its ARQ_SESSION_INFO to its last burst becomes a file (CRC32 checked):
+raw and gzip as their bytes, P2P messages (zlib) as a message plus a file per attachment, LZMA kept as an `.xz` file.
+Not ported: FreeDATA's own data_ofdm_* modes (two of its four ARQ speed levels), reassembly of NORM broadcasts (each
+frame comes out on its own), streaming (non-burst) data reception.
 
 ## Partial decoders
 
