@@ -9,14 +9,14 @@
 //! (Antennaut only listens).
 use serde_json::{json, Value};
 
-const NTOKENS: u64 = 2063592;
-const MAX22: u64 = 4194304;
+pub const NTOKENS: u64 = 2063592;
+pub const MAX22: u64 = 4194304;
 const MAXGRID4: u64 = 32400;
 const C38: &[u8] = b" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
 const C42: &[u8] = b" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./?";
 const A2: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const C4: &[u8] = b" ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const CSEC: [&str; 86] = [
+pub const CSEC: [&str; 86] = [
     "AB", "AK", "AL", "AR", "AZ", "BC", "CO", "CT", "DE", "EB", "EMA", "ENY", "EPA", "EWA", "GA", "GH", "IA", "ID", "IL", "IN", "KS", "KY", "LA",
     "LAX", "NS", "MB", "MDC", "ME", "MI", "MN", "MO", "MS", "MT", "NC", "ND", "NE", "NFL", "NH", "NL", "NLI", "NM", "NNJ", "NNY", "TER", "NTX",
     "NV", "OH", "OK", "ONE", "ONN", "ONS", "OR", "ORG", "PAC", "PR", "QC", "RI", "SB", "SC", "SCV", "SD", "SDG", "SF", "SFL", "SJV", "SK", "SNJ",
