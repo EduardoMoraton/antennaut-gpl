@@ -29,7 +29,7 @@ pub const KIND: Kind = Kind { manifest: MANIFEST, make: |_| Box::new(Jtty::new(N
 const MANIFEST: &str = r#"{"kind": "dec.jtty", "v": 1, "family": "Operador", "category": "Decoder: Amateur radio", "name": "JTTY",
   "help": "JTTY keyboard and contest mode (WSJT-X 3.3 beta)", "icon": "text", "impl": "host",
   "inputs": [{"id": "in", "type": "audio"}], "outputs": [{"id": "out", "type": "text"}], "params": [],
-  "cost": "light", "aliases": ["jtty", "wsjt", "contest"]}"#;
+  "requires": {"tx": "never"}, "cost": "light", "aliases": ["jtty", "wsjt", "contest"]}"#;
 
 const NSPS: usize = 384; // 12000 / 31.25
 const STEP: usize = 48; // a spectrogram column every 1/8 symbol
