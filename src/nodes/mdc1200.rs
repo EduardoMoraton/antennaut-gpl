@@ -11,7 +11,7 @@
 //! Chain as SDRTrunk's: AFSK 1200 (inverted) → NRZ integration (inverted) → 40-bit sync with up to 3 errors → 304 bits
 //! → de-interleave → CRC, repaired by the convolutional parity when it fails. One change: the NRZ integration starts
 //! from whatever came before the burst, so the burst may come out inverted; the inverted sync is searched too.
-use super::afsk::{val, Afsk1200, Resampler, SyncFramer, AFSK_RATE};
+use super::afsk::{int, val, Afsk1200, Resampler, SyncFramer, AFSK_RATE};
 use crate::{Kind, Meta, Node};
 use serde_json::{json, Value};
 
@@ -87,11 +87,6 @@ fn check(m: &mut [u8], off: usize) -> Option<u32> {
         return Some(n);
     }
     None
-}
-
-/// BinaryMessage.getInt over a list of bit indices, the first most significant.
-fn int(m: &[u8], idx: &[usize]) -> u32 {
-    idx.iter().fold(0, |v, &i| v << 1 | m[i] as u32)
 }
 
 /// A framed burst → its record (MDCMessage's fields), if its first packet passes the CRC.
