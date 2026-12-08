@@ -179,6 +179,11 @@ pub fn val(m: &[u8], a: usize, b: usize) -> u32 {
     m[a..b].iter().fold(0, |v, &x| v << 1 | x as u32)
 }
 
+/// BinaryMessage.getInt over a list of bit indices, the first most significant.
+pub fn int(m: &[u8], idx: &[usize]) -> u32 {
+    idx.iter().fold(0, |v, &i| v << 1 | m[i] as u32)
+}
+
 /// Test transmitter: bits → 1200 baud AFSK audio at `rate` (1 → `one` Hz, 0 → `zero` Hz), continuous phase, noise.
 #[cfg(test)]
 pub fn afsk(bits: &[u8], one: f64, zero: f64, rate: f64, noise: f32, seed: u64) -> Vec<f32> {
