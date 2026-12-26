@@ -111,42 +111,82 @@ fn rrc(n: usize, sps: f64, b: f64) -> Vec<f64> {
     h.iter().map(|v| v / g).collect()
 }
 
-fn parity(x: u32) -> u8 {
+const fn parity(x: u32) -> u8 {
     (x.count_ones() & 1) as u8
+}
+
+const RRC_TAPS: usize = 31;
+
+/// Branch-metric index `(e0 << 1) | e1` for the K=7 butterfly `(j -> 2*j)`.
+/// Both polynomials (0161, 0127) have bits 6 and 0 set, so flipping the shifted-out bit (j | 32)
+/// or the input bit (2*j | 1) negates both outputs and thus negates the branch metric.
+const BUTTERFLY_BM: [u8; 32] = {
+    let mut t = [0u8; 32];
+    let mut j = 0;
+    while j < 32 {
+        let sr = (j * 2) as u32;
+        t[j] = (parity(sr & POLYS[0]) << 1) | parity(sr & POLYS[1]);
+        j += 1;
+    }
+    t
+};
+
+#[inline]
+fn rot90(s: C, rot: usize) -> C {
+    match rot {
+        0 => s,
+        1 => C::new(s.im, -s.re),
+        2 => C::new(-s.re, -s.im),
+        _ => C::new(-s.im, s.re),
+    }
 }
 
 /// Soft Viterbi for libcorrect's r=1/2 K=7 code: `soft` pairs (positive = 1), the encoder starting and ending (8 flush
 /// bits) in state 0 → the message bits.
 pub fn viterbi(soft: &[(f32, f32)]) -> Vec<u8> {
     let mut pm = [f32::NEG_INFINITY; 64];
+    let mut next = [0.0f32; 64];
     pm[0] = 0.0;
     let mut dec: Vec<u64> = Vec::with_capacity(soft.len());
-    let out: Vec<(u8, u8)> = (0..128u32).map(|sr| (parity(sr & POLYS[0]), parity(sr & POLYS[1]))).collect();
     for &(s0, s1) in soft {
-        let mut next = [f32::NEG_INFINITY; 64];
-        let mut d = 0u64;
-        for (ns, slot) in next.iter_mut().enumerate() {
-            // ns = (prev << 1 | bit) & 63; the bit shifted out of prev is x
-            for x in 0..2usize {
-                let prev = ns >> 1 | x << 5;
-                let sr = (prev << 1 | (ns & 1)) as u32 & 127;
-                let (e0, e1) = out[sr as usize];
-                let m = pm[prev] + if e0 == 1 { s0 } else { -s0 } + if e1 == 1 { s1 } else { -s1 };
-                if m > *slot {
-                    *slot = m;
-                    d = (d & !(1 << ns)) | (x as u64) << ns;
-                }
-            }
+        let bm = [-s0 - s1, -s0 + s1, s0 - s1, s0 + s1];
+        let mut b = [0.0f32; 32];
+        for j in 0..32 {
+            b[j] = bm[BUTTERFLY_BM[j] as usize];
         }
-        pm = next;
+        let mut p_even = [0u8; 32];
+        let mut p_odd = [0u8; 32];
+        let (pm_lo, pm_hi) = pm.split_at(32);
+        for j in 0..32 {
+            let p0 = pm_lo[j];
+            let p1 = pm_hi[j];
+            let bj = b[j];
+
+            let m00 = p0 + bj;
+            let m10 = p1 - bj;
+            let pick0 = m10 > m00;
+            next[2 * j] = if pick0 { m10 } else { m00 };
+            p_even[j] = pick0 as u8;
+
+            let m01 = p0 - bj;
+            let m11 = p1 + bj;
+            let pick1 = m11 > m01;
+            next[2 * j + 1] = if pick1 { m11 } else { m01 };
+            p_odd[j] = pick1 as u8;
+        }
+        let mut d = 0u64;
+        for j in 0..32 {
+            d |= ((p_even[j] as u64) | ((p_odd[j] as u64) << 1)) << (2 * j);
+        }
+        std::mem::swap(&mut pm, &mut next);
         dec.push(d);
     }
     let mut bits = vec![0u8; soft.len()];
     let mut st = 0usize;
     for i in (0..soft.len()).rev() {
         bits[i] = (st & 1) as u8;
-        let x = (dec[i] >> st & 1) as usize;
-        st = st >> 1 | x << 5;
+        let x = ((dec[i] >> st) & 1) as usize;
+        st = (st >> 1) | (x << 5);
     }
     bits
 }
@@ -154,8 +194,8 @@ pub fn viterbi(soft: &[(f32, f32)]) -> Vec<u8> {
 /// Gardner timing on 2 samples per symbol, then a QPSK Costas loop; symbols come out de-rotated by the loop.
 struct Demod {
     ch: Channel,
-    taps: Vec<f64>,
-    hist: Vec<C>,
+    taps: [f64; RRC_TAPS],
+    hist: [C; RRC_TAPS * 2],
     at: usize,
     pow: f64,
     half: bool,
@@ -167,9 +207,11 @@ struct Demod {
 
 impl Demod {
     fn new(rate: f64) -> Option<Self> {
-        let taps = rrc(31, 2.0, 0.6);
+        let taps_vec = rrc(RRC_TAPS, 2.0, 0.6);
+        let mut taps = [0.0f64; RRC_TAPS];
+        taps.copy_from_slice(&taps_vec);
         let ch = Channel::new(rate, 0.0, 2.0 * BAUD, 1.4 * BAUD)?;
-        Some(Demod { ch, hist: vec![C::default(); taps.len()], taps, at: 0, pow: 1.0, half: false, mid: C::default(), prev: C::default(), ph: 0.0, fr: 0.0 })
+        Some(Demod { ch, hist: [C::default(); RRC_TAPS * 2], taps, at: 0, pow: 1.0, half: false, mid: C::default(), prev: C::default(), ph: 0.0, fr: 0.0 })
     }
 
     fn run(&mut self, x: &[f32], syms: &mut Vec<C>) {
@@ -182,13 +224,19 @@ impl Demod {
         while let Some(s) = self.ch.next() {
             self.pow += 1e-4 * (s.norm() - self.pow);
             let s = s.scale(1.0 / self.pow.sqrt().max(1e-12));
-            let l = self.taps.len();
             self.hist[self.at] = s;
-            self.at = (self.at + 1) % l;
-            let mut y = C::default();
-            for (k, t) in self.taps.iter().enumerate() {
-                y += self.hist[(self.at + k) % l].scale(*t);
+            self.hist[self.at + RRC_TAPS] = s;
+            self.at += 1;
+            if self.at == RRC_TAPS {
+                self.at = 0;
             }
+            let win = &self.hist[self.at..self.at + RRC_TAPS];
+            let (mut re, mut im) = (0.0f64, 0.0f64);
+            for (&h, &t) in win.iter().zip(self.taps.iter()) {
+                re += h.re * t;
+                im += h.im * t;
+            }
+            let y = C::new(re, im);
             self.half = !self.half;
             if self.half {
                 self.mid = y;
@@ -290,13 +338,24 @@ impl Ryfi {
     /// Soft symbols → bytes → descrambled, de-interleaved, RS-corrected frame (892 bytes) and the bytes corrected.
     fn decode(&self, soft: &[(f32, f32)]) -> Option<(Vec<u8>, usize)> {
         let bits = viterbi(soft);
-        let mut bytes: Vec<u8> = bits[..8 * 1020].chunks(8).map(|c| c.iter().fold(0, |a, &b| a << 1 | b)).collect();
-        for (b, s) in bytes.iter_mut().zip(SCRAMBLER.iter()) {
-            *b ^= s;
+        let mut bytes = [0u8; 1020];
+        for (idx, chunk) in bits[..8 * 1020].chunks_exact(8).enumerate() {
+            let b = (chunk[0] << 7)
+                | (chunk[1] << 6)
+                | (chunk[2] << 5)
+                | (chunk[3] << 4)
+                | (chunk[4] << 3)
+                | (chunk[5] << 2)
+                | (chunk[6] << 1)
+                | chunk[7];
+            bytes[idx] = b ^ SCRAMBLER[idx];
         }
         let (mut frame, mut fixed) = (Vec::with_capacity(892), 0);
+        let mut blk = [0u8; 255];
         for i in 0..RS_BLOCKS {
-            let mut blk: Vec<u8> = bytes.iter().skip(i).step_by(RS_BLOCKS).copied().collect();
+            for k in 0..255 {
+                blk[k] = bytes[i + k * RS_BLOCKS];
+            }
             fixed += self.rs.decode(&mut blk, &[])?;
             frame.extend_from_slice(&blk[..223]);
         }
@@ -318,7 +377,7 @@ impl Node for Ryfi {
         d.run(x, &mut syms);
         for &s in &syms {
             if let Some((rot, soft)) = self.frame.as_mut() {
-                let r = s * C::expj(-(*rot as f64) * std::f64::consts::FRAC_PI_2);
+                let r = rot90(s, *rot);
                 soft.push((r.re as f32, r.im as f32));
                 if soft.len() == FRAME_SYMS {
                     let (_, soft) = self.frame.take().unwrap();
@@ -336,7 +395,7 @@ impl Node for Ryfi {
                 continue;
             }
             for rot in 0..4 {
-                let r = s * C::expj(-(rot as f64) * std::f64::consts::FRAC_PI_2);
+                let r = rot90(s, rot);
                 self.sr[rot] = self.sr[rot] << 2 | ((r.re > 0.0) as u64) << 1 | (r.im > 0.0) as u64;
                 if (self.sr[rot] ^ SYNC).count_ones() < 6 {
                     self.frame = Some((rot, Vec::with_capacity(FRAME_SYMS)));
@@ -426,6 +485,20 @@ mod tests {
         for i in (5..soft.len()).step_by(23) {
             soft[i].0 = -soft[i].0;
         }
+        let bits = viterbi(&soft);
+        let got: Vec<u8> = bits[..8 * msg.len()].chunks(8).map(|c| c.iter().fold(0, |a, &b| a << 1 | b)).collect();
+        assert_eq!(got, msg);
+    }
+
+    #[test]
+    fn viterbi_decodes_full_frame_with_noise() {
+        let msg: Vec<u8> = (0..1020usize).map(|i| ((i * 53 + 17) ^ 0x5A) as u8).collect();
+        let mut rng = Rng(12345);
+        let soft: Vec<(f32, f32)> = conv(&msg)
+            .chunks(2)
+            .map(|p| ((p[0] as f32 * 2.0 - 1.0) + 0.45 * rng.gauss(), (p[1] as f32 * 2.0 - 1.0) + 0.45 * rng.gauss()))
+            .collect();
+        assert_eq!(soft.len(), FRAME_SYMS);
         let bits = viterbi(&soft);
         let got: Vec<u8> = bits[..8 * msg.len()].chunks(8).map(|c| c.iter().fold(0, |a, &b| a << 1 | b)).collect();
         assert_eq!(got, msg);
